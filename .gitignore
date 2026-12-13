@@ -1,0 +1,22 @@
+# secrets & local data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/data/
+/uploads/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# node
+node_modules/
+dist/
+*.tsbuildinfo
+# os/editor
+.DS_Store
+.idea/
+.vscode/
