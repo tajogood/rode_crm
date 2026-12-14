@@ -31,7 +31,7 @@ export default function RecommendationContext({ id }: { id: string }) {
         <button className="btn-primary" disabled={!d.ai_available || run.isPending || prep.isPending}
           onClick={() => { if (confirm("최신 이용 데이터로 다시 집계하여 개인 식별정보를 제외한 분석 데이터를 " + d.provider + " API에 전송할까요?")) { setAnswer(""); run.mutate(); } }}>{run.isPending ? "분석 중…" : d.provider + " 추천 받기"}</button>
       </div>
-      {!d.gpt_available && <p className="text-charcoal-400">{d.provider} API 미설정 / 운영 데이터 전송 미승인. 데이터 준비 및 복사는 사용 가능합니다.</p>}
+      {!d.ai_available && <p className="text-charcoal-400">{d.provider} API 미설정 / 운영 데이터 전송 미승인. 데이터 준비 및 복사는 사용 가능합니다.</p>}
       {run.error && <ErrorBox error={run.error} />}
       {answer && <div className="rounded border border-ivory-400 p-3 whitespace-pre-wrap"><b>{run.data?.provider || d.provider} 제안 · 직원 검토 필요</b><div className="mt-2">{answer}</div></div>}
     </>}
