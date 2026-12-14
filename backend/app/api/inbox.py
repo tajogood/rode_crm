@@ -1,9 +1,10 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone, timedelta
+from app.services.list_window import bounds, pagination
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select, and_
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import customer_brief
 from app.core.db import get_db
@@ -39,8 +40,13 @@ def conv_out(c: Conversation, user: User) -> dict:
 @router.get("")
 def list_conversations(status: str | None = None, channel: str | None = None, assignee_id: int | None = None,
                        q: str | None = None, overdue: bool = False, mine: bool = False, page: int = 1, size: int = 40,
+                       start: date | None = None, end: date | None = None, include_open: bool = True,
                        user: User = Depends(require("inbox.view")), db: Session = Depends(get_db)):
-    stmt = select(Conversation)
+    pagination(page,size)
+    s,e=bounds(start,end)
+    recent=and_(Conversation.last_message_at>=s,Conversation.last_message_at<e)
+    window=or_(recent,Conversation.status!='done') if include_open else recent
+    stmt = select(Conversation).where(window)
     if status == "open":
         stmt = stmt.where(Conversation.status != "done")
     elif status:
@@ -58,20 +64,22 @@ def list_conversations(status: str | None = None, channel: str | None = None, as
             or_(Conversation.subject.ilike(f"%{q}%"), Customer.name.ilike(f"%{q}%"),
                 Conversation.external_profile.ilike(f"%{q}%")))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = db.scalars(stmt.order_by(Conversation.last_message_at.desc()).offset((page - 1) * size).limit(size)).all()
-    counts = dict(db.execute(select(Conversation.status, func.count()).group_by(Conversation.status)).all())
-    ch_counts = dict(db.execute(select(Conversation.channel, func.count()).where(Conversation.status != "done")
+    rows = db.scalars(stmt.options(selectinload(Conversation.customer),selectinload(Conversation.assignee)).order_by(Conversation.last_message_at.desc(),Conversation.id.desc()).offset((page - 1) * size).limit(size)).all()
+    counts = dict(db.execute(select(Conversation.status, func.count()).where(window).group_by(Conversation.status)).all())
+    ch_counts = dict(db.execute(select(Conversation.channel, func.count()).where(window,Conversation.status != "done")
                                 .group_by(Conversation.channel)).all())
     return {"total": total, "items": [conv_out(c, user) for c in rows], "status_counts": counts,
-            "open_by_channel": ch_counts}
+            "open_by_channel": ch_counts, "start":s.date(), "end":(e.date()-timedelta(days=1)), "page":page,"size":size}
 
 
 @router.get("/{cid}")
-def get_conversation(cid: int, user: User = Depends(require("inbox.view")), db: Session = Depends(get_db)):
+def get_conversation(cid: int, message_page:int=1, message_size:int=50, user: User = Depends(require("inbox.view")), db: Session = Depends(get_db)):
     c = db.get(Conversation, cid)
     if not c:
         raise HTTPException(404)
-    msgs = db.scalars(select(Message).where(Message.conversation_id == cid).order_by(Message.sent_at)).all()
+    pagination(message_page,message_size)
+    msg_total=db.scalar(select(func.count(Message.id)).where(Message.conversation_id==cid))
+    msgs = list(reversed(db.scalars(select(Message).where(Message.conversation_id == cid).order_by(Message.sent_at.desc(),Message.id.desc()).offset((message_page-1)*message_size).limit(message_size)).all()))
     customer = None
     if c.customer:
         recent = db.scalars(select(Reservation).where(Reservation.customer_id == c.customer_id)
@@ -83,11 +91,12 @@ def get_conversation(cid: int, user: User = Depends(require("inbox.view")), db: 
                                              "status": r.status, "amount": int(r.amount)} for r in recent],
                     "other_conversations": [{"id": o.id, "subject": o.subject, "status": o.status,
                                              "created_at": o.created_at} for o in other]}
-    tasks = db.scalars(select(Task).where(Task.conversation_id == cid)).all()
+    tasks = db.scalars(select(Task).where(Task.conversation_id == cid).order_by(Task.id.desc()).limit(100)).all()
     return {
         **conv_out(c, user),
         "messages": [{"id": m.id, "direction": m.direction, "sender": m.sender, "body": m.body, "sent_at": m.sent_at}
                      for m in msgs],
+        "message_total":msg_total,"message_page":message_page,"message_size":message_size,
         "customer": customer,
         "reply_supported": REPLY_SUPPORT.get(c.channel, False),
         "origin_link": c.source_url or ORIGIN_LINKS.get(c.channel),

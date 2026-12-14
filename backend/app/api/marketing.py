@@ -1,10 +1,11 @@
+from app.services.list_window import bounds, pagination
 """공연관리 · SNS 통합관리 · 캠페인 · 업무."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.api.common import KST, num, period_window
@@ -196,8 +197,12 @@ def camp_out(c: Campaign) -> dict:
 
 
 @router.get("/campaigns")
-def list_campaigns(user: User = Depends(require("campaigns.view")), db: Session = Depends(get_db)):
-    return [camp_out(c) for c in db.scalars(select(Campaign).order_by(Campaign.created_at.desc()))]
+def list_campaigns(start:date|None=None,end:date|None=None,page:int=1,size:int=40,user: User = Depends(require("campaigns.view")), db: Session = Depends(get_db)):
+    pagination(page,size)
+    s,e=bounds(start,end,90)
+    stmt=select(Campaign).where(or_(and_(Campaign.created_at>=s,Campaign.created_at<e),Campaign.status.not_in(["done","sent"])))
+    total=db.scalar(select(func.count()).select_from(stmt.subquery()))
+    return {"total":total,"items":[camp_out(c) for c in db.scalars(stmt.order_by(Campaign.created_at.desc(),Campaign.id.desc()).offset((page-1)*size).limit(size))]}
 
 
 class CampaignIn(BaseModel):

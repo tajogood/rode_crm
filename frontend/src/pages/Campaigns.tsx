@@ -1,9 +1,11 @@
+import DateWindow from "../components/DateWindow";
+import { defaultWindow } from "../lib/listWindow";
 import { MetricLabel, MetricHint } from "../components/MetricLabel";
 import { metricDefinitions } from "../lib/metricDefinitions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Link2, Plus } from "lucide-react";
 import { useState } from "react";
-import { Badge, Card, Field, Loading, Modal, PageHeader } from "../components/ui";
+import { Badge, Card, Field, Loading, Modal, PageHeader, Pagination, ErrorBox } from "../components/ui";
 import { api, qs } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { L, date, lbl, won } from "../lib/format";
@@ -15,7 +17,9 @@ export default function Campaigns() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const { data, isLoading } = useQuery({ queryKey: ["campaigns"], queryFn: () => api.get<any[]>("/campaigns") });
+  const [window,setWindow]=useState(()=>defaultWindow(90));
+  const [page,setPage]=useState(1);
+  const { data, isLoading,error } = useQuery({ queryKey: ["campaigns",window,page], queryFn: () => api.get("/campaigns"+qs({...window,page,size:40})) });
   const act = useMutation({ mutationFn: ({ id, a }: { id: number; a: string }) => api.post(`/campaigns/${id}/${a}`), onSuccess: (r: any) => { qc.invalidateQueries({ queryKey: ["campaigns"] }); if (r.notice) alert(r.notice); } });
   return (
     <div>
@@ -23,10 +27,11 @@ export default function Campaigns() {
         actions={can("campaigns.edit") && <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={14} />캠페인 만들기</button>} />
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4">
         <Card bodyClass="p-4">
+          <DateWindow value={window} onChange={v=>{setWindow(v);setPage(1);}}/><p className="text-xs text-charcoal-400 my-2">등록일 기준 · 진행 중 캠페인은 기간 외에도 포함</p>{error&&<ErrorBox error={error}/>}
           {isLoading ? <Loading /> : (
             <div className="overflow-x-auto"><table className="w-full text-[12.5px]">
               <thead className="bg-ivory-200"><tr>{["캠페인", "채널", "상태", "일정", "대상(동의)", "발송", "클릭률", "문의", "예약 전환", "기여 매출", ""].map((h, i) => <th key={i} className="th"><MetricLabel scope="campaign" label={h}/></th>)}</tr></thead>
-              <tbody>{data?.map((c) => (
+              <tbody>{data?.items?.map((c:any) => (
                 <tr key={c.id}>
                   <td className="td max-w-[260px]"><div className="font-medium text-navy truncate">{c.name}</div><div className="text-[11px] text-charcoal-400">{c.objective} · utm_campaign={c.utm_campaign}</div></td>
                   <td className="td">{CH[c.channel] ?? c.channel}</td>
@@ -42,6 +47,7 @@ export default function Campaigns() {
                   </td>
                 </tr>))}</tbody></table></div>
           )}
+          <Pagination page={page} size={40} total={data?.total??0} onChange={setPage}/>
         </Card>
         <UTMBuilder />
       </div>

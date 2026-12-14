@@ -1,8 +1,10 @@
+import DateWindow from "../components/DateWindow";
+import { defaultWindow } from "../lib/listWindow";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ExternalLink, Instagram, Mail, MessageCircle, Phone, Globe, Store, ListPlus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Badge, CONV_TONE, Empty, GRADE_TONE, Loading, PageHeader, cx } from "../components/ui";
+import { Badge, CONV_TONE, Empty, GRADE_TONE, Loading, PageHeader, Pagination, ErrorBox, cx } from "../components/ui";
 import { api, qs } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { L, ago, date, dt, lbl, won } from "../lib/format";
@@ -20,9 +22,15 @@ export default function Inbox() {
   const [q, setQ] = useState("");
   const [overdue, setOverdue] = useState(sp.get("overdue") === "1");
   const [mine, setMine] = useState(false);
+  const [window,setWindow]=useState(defaultWindow);
+  const [includeOpen,setIncludeOpen]=useState(true);
+  const [page,setPage]=useState(1);
+  const [search,setSearch]=useState("");
+  useEffect(()=>{const t=setTimeout(()=>setSearch(q),350);return ()=>clearTimeout(t);},[q]);
+  useEffect(()=>setPage(1),[window,includeOpen,status,channel,search,overdue,mine]);
   const selected = Number(sp.get("id")) || null;
-  const params = { status, channel, q, overdue: overdue || undefined, mine: mine || undefined, size: 60 };
-  const { data, isLoading } = useQuery({ queryKey: ["inbox", params], queryFn: () => api.get(`/inbox${qs(params)}`) });
+  const params = { status, channel, q:search, overdue: overdue || undefined, mine: mine || undefined, ...window,include_open:String(includeOpen),page,size:40 };
+  const { data, isLoading,error } = useQuery({ queryKey: ["inbox", params], queryFn: () => api.get(`/inbox${qs(params)}`) });
   useEffect(() => {
     if (!selected && data?.items?.length) setSp((p) => { const n = new URLSearchParams(p); n.set("id", String(data.items[0].id)); return n; }, { replace: true });
   }, [data, selected, setSp]);
@@ -30,6 +38,7 @@ export default function Inbox() {
   return (
     <div>
       <PageHeader en="Unified Inbox" title="통합 상담관리" desc="홈페이지·인스타그램·카카오톡·이메일·전화 상담을 하나의 업무 화면에서 처리합니다." />
+      <div className="card p-3 mb-3 space-y-2"><DateWindow value={window} onChange={setWindow}/><label className="flex gap-2 items-center text-xs"><input type="checkbox" checked={includeOpen} onChange={e=>setIncludeOpen(e.target.checked)}/>기간 이전·이후 미처리 상담도 포함</label><p className="text-xs text-charcoal-400">최근 메시지 날짜 기준 · 완료 상담은 선택 기간만 조회 · 상태 건수는 기간 및 미처리 포함 설정 기준</p></div>
       <div className="flex flex-wrap gap-2 mb-3 items-center">
         {[["open", "미처리 전체"], ...STATUSES.map((s) => [s, L.convStatus[s]]), ["", "전체"]].map(([v, l]) => (
           <button key={v} onClick={() => setStatus(v)} className={cx("chip border h-7 px-3", status === v ? "bg-navy text-white border-navy" : "bg-white border-ivory-400 text-charcoal-400 hover:text-navy")}>
@@ -37,7 +46,7 @@ export default function Inbox() {
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] xl:grid-cols-[340px_1fr_300px] gap-3 h-[calc(100vh-215px)] min-h-[560px]">
+      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] xl:grid-cols-[340px_1fr_300px] gap-3 h-[calc(100vh-315px)] min-h-[560px]">
         <div className="card flex flex-col min-h-0">
           <div className="p-3 border-b border-ivory-300 space-y-2">
             <input className="input w-full" placeholder="제목·고객명·SNS 계정 검색" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -50,7 +59,7 @@ export default function Inbox() {
             </div>
           </div>
           <div className="overflow-y-auto flex-1">
-            {isLoading && <Loading />}
+            {isLoading && <Loading />}{error&&<ErrorBox error={error}/> }
             {data?.items?.length === 0 && <Empty title="해당 조건의 상담이 없습니다." />}
             {data?.items?.map((c: any) => (
               <button key={c.id} onClick={() => setSp((p) => { const n = new URLSearchParams(p); n.set("id", String(c.id)); return n; })}
@@ -72,9 +81,9 @@ export default function Inbox() {
               </button>
             ))}
           </div>
-          <div className="px-3 py-2 text-[11.5px] text-charcoal-400 border-t border-ivory-300">{data?.total?.toLocaleString() ?? 0}건</div>
+          <div className="px-3 py-2 border-t border-ivory-300"><Pagination page={page} size={40} total={data?.total??0} onChange={setPage}/></div>
         </div>
-        {selected ? <Thread id={selected} /> : <div className="card"><Empty title="상담을 선택하세요." /></div>}
+        {selected ? <Thread key={selected} id={selected} /> : <div className="card"><Empty title="상담을 선택하세요." /></div>}
       </div>
     </div>
   );
@@ -86,11 +95,12 @@ function Thread({ id }: { id: number }) {
   const [body, setBody] = useState("");
   const [kind, setKind] = useState<"note" | "reply_log">("note");
   const [taskTitle, setTaskTitle] = useState("");
+  const [messagePage,setMessagePage]=useState(1);
   const { data: meta } = useQuery({ queryKey: ["meta"], queryFn: () => api.get("/meta") });
-  const { data: c, isLoading } = useQuery({ queryKey: ["conv", id], queryFn: () => api.get(`/inbox/${id}`) });
+  const { data: c, isLoading } = useQuery({ queryKey: ["conv", id,messagePage], queryFn: () => api.get(`/inbox/${id}?message_page=${messagePage}`) });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["conv", id] }); qc.invalidateQueries({ queryKey: ["inbox"] }); };
   const patch = useMutation({ mutationFn: (b: any) => api.patch(`/inbox/${id}`, b), onSuccess: refresh });
-  const send = useMutation({ mutationFn: () => api.post(`/inbox/${id}/messages`, { body, kind }), onSuccess: () => { setBody(""); refresh(); } });
+  const send = useMutation({ mutationFn: () => api.post(`/inbox/${id}/messages`, { body, kind }), onSuccess: () => { setBody(""); setMessagePage(1); refresh(); } });
   const task = useMutation({ mutationFn: () => api.post(`/inbox/${id}/tasks`, { title: taskTitle }), onSuccess: () => { setTaskTitle(""); refresh(); } });
   if (isLoading || !c) return <div className="card"><Loading /></div>;
   const editable = can("inbox.edit");
@@ -117,6 +127,7 @@ function Thread({ id }: { id: number }) {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 bg-ivory-100">
+          <div className="flex items-center justify-between text-xs text-charcoal-400"><button className="btn-outline" disabled={messagePage*50>=c.message_total} onClick={()=>setMessagePage(p=>p+1)}>이전 메시지</button><span>전체 {c.message_total}건 · {messagePage}페이지</span><button className="btn-outline" disabled={messagePage===1} onClick={()=>setMessagePage(p=>p-1)}>최신 방향</button></div>
           {c.messages.map((m: any) => (
             <div key={m.id} className={cx("max-w-[78%]", m.direction === "out" ? "ml-auto" : m.direction === "note" ? "mx-auto max-w-[90%]" : "")}>
               <div className={cx("rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap",
