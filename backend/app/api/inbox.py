@@ -161,7 +161,10 @@ def create_task(cid: int, body: TaskFromConv, user: User = Depends(require("inbo
     c = db.get(Conversation, cid)
     if not c:
         raise HTTPException(404)
-    t = Task(title=body.title, category="customer", due_at=body.due_at, assignee_id=body.assignee_id, conversation_id=cid,
+    from app.services.task_workflow import validate
+    data={"title":body.title,"category":"customer","due_at":body.due_at,"assignee_id":body.assignee_id}
+    validate(db,user,data)
+    t = Task(**data, conversation_id=cid,
              customer_id=c.customer_id)
     db.add(t)
     c.status = "follow_up"
