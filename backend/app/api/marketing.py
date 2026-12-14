@@ -272,61 +272,81 @@ def build_utm(body: UTMIn, user: User = Depends(require("campaigns.view")), db: 
 
 
 # ---------------------------------------------------------------- 업무
-def task_out(t: Task) -> dict:
-    return {"id": t.id, "title": t.title, "status": t.status, "priority": t.priority, "due_at": t.due_at,
-            "assignee": {"id": t.assignee.id, "name": t.assignee.name} if t.assignee else None,
-            "customer": {"id": t.customer.id, "name": t.customer.name} if t.customer else None,
-            "conversation_id": t.conversation_id, "performance_id": t.performance_id,
-            "completed_at": t.completed_at, "created_at": t.created_at,
-            "overdue": t.status != "done" and t.due_at is not None and t.due_at < datetime.now(timezone.utc)}
 
+from app.services import task_workflow as tw
+from app.core.deps import has_perm
+
+def task_out(t: Task) -> dict:
+    return {"id":t.id,"title":t.title,"description":t.description,"category":t.category,
+            "department":t.department or (tw.effective_department(t.assignee) if t.assignee else None),
+            "status":t.status,"priority":t.priority,"due_at":t.due_at,"start_at":t.start_at,
+            "assignee":{"id":t.assignee.id,"name":t.assignee.name} if t.assignee else None,
+            "customer":{"id":t.customer.id,"name":t.customer.name} if t.customer else None,
+            "conversation_id":t.conversation_id,"performance_id":t.performance_id,
+            "completed_at":t.completed_at,"created_at":t.created_at,
+            "overdue":t.status!="done" and t.due_at is not None and t.due_at<datetime.now(timezone.utc)}
+
+@router.get("/tasks/directory")
+def task_directory(user:User=Depends(require("tasks.view")),db:Session=Depends(get_db)):
+    return tw.directory(db,user)
+
+@router.get("/tasks/suggest")
+def task_suggest(category:str,department:str|None=None,user:User=Depends(require("tasks.view")),db:Session=Depends(get_db)):
+    if category not in tw.CATEGORIES: raise HTTPException(400,"업무 분류 오류")
+    return tw.suggest(db,user,category,department)
 
 @router.get("/tasks")
-def list_tasks(status: str | None = None, mine: bool = False, user: User = Depends(require("tasks.view")),
-               db: Session = Depends(get_db)):
-    stmt = select(Task)
-    if status:
-        stmt = stmt.where(Task.status == status)
-    if mine:
-        stmt = stmt.where(Task.assignee_id == user.id)
-    return [task_out(t) for t in db.scalars(stmt.order_by(Task.status, Task.due_at.nulls_last()).limit(300))]
-
+def list_tasks(status:str|None=None,mine:bool=False,user:User=Depends(require("tasks.view")),db:Session=Depends(get_db)):
+    stmt=select(Task).where(or_(Task.assignee_id.is_(None),Task.assignee_id.in_(select(User.id).where(User.organization_id==user.organization_id))))
+    if status: stmt=stmt.where(Task.status==status)
+    if mine: stmt=stmt.where(Task.assignee_id==user.id)
+    return [task_out(t) for t in db.scalars(stmt.order_by(Task.due_at.nulls_last(),Task.id))]
 
 class TaskIn(BaseModel):
-    title: str
-    priority: str = "normal"
-    due_at: datetime | None = None
-    assignee_id: int | None = None
-    customer_id: int | None = None
-    performance_id: int | None = None
-
+    title:str
+    description:str|None=None
+    category:str="other"
+    department:str|None=None
+    priority:str="normal"
+    status:str="todo"
+    start_at:datetime|None=None
+    due_at:datetime|None=None
+    assignee_id:int|None=None
+    customer_id:int|None=None
+    performance_id:int|None=None
 
 @router.post("/tasks")
-def create_task(body: TaskIn, user: User = Depends(require("tasks.view")), db: Session = Depends(get_db)):
-    t = Task(**body.model_dump())
-    t.assignee_id = t.assignee_id or user.id
+def create_task(body:TaskIn,user:User=Depends(require("tasks.view")),db:Session=Depends(get_db)):
+    data=body.model_dump()
+    tw.validate(db,user,data)
+    t=Task(**data)
+    if t.status=="done": t.completed_at=datetime.now(timezone.utc)
     db.add(t)
+    db.flush()
+    audit(db,user,"create","task",t.id)
     db.commit()
     return task_out(t)
 
-
 class TaskPatch(BaseModel):
-    status: str | None = None
-    priority: str | None = None
-    due_at: datetime | None = None
-    assignee_id: int | None = None
-    title: str | None = None
-
+    status:str|None=None
+    priority:str|None=None
+    due_at:datetime|None=None
+    start_at:datetime|None=None
+    assignee_id:int|None=None
+    title:str|None=None
+    category:str|None=None
+    department:str|None=None
+    description:str|None=None
 
 @router.patch("/tasks/{tid}")
-def update_task(tid: int, body: TaskPatch, user: User = Depends(require("tasks.view")), db: Session = Depends(get_db)):
-    t = db.get(Task, tid)
-    if not t:
-        raise HTTPException(404)
-    data = body.model_dump(exclude_unset=True)
-    for k, v in data.items():
-        setattr(t, k, v)
-    if data.get("status") == "done":
-        t.completed_at = datetime.now(timezone.utc)
+def update_task(tid:int,body:TaskPatch,user:User=Depends(require("tasks.view")),db:Session=Depends(get_db)):
+    t=db.get(Task,tid)
+    if not t or (t.assignee and t.assignee.organization_id!=user.organization_id): raise HTTPException(404)
+    data=body.model_dump(exclude_unset=True)
+    tw.validate(db,user,data,t)
+    for k,v in data.items(): setattr(t,k,v)
+    if "status" in data:
+        t.completed_at=(t.completed_at or datetime.now(timezone.utc)) if t.status=="done" else None
+    audit(db,user,"update","task",tid)
     db.commit()
     return task_out(t)

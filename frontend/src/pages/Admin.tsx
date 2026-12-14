@@ -1,22 +1,24 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Badge, Card, Loading, PageHeader } from "../components/ui";
+import { Badge, Card, Loading, PageHeader, ErrorBox } from "../components/ui";
 import { api, qs } from "../lib/api";
 import { dt } from "../lib/format";
 
 export function UsersPage() {
   const { data, isLoading } = useQuery({ queryKey: ["admin-users"], queryFn: () => api.get("/admin/users") });
+  const qc=useQueryClient();
+  const change=useMutation({mutationFn:({id,department}:{id:number;department:string})=>api.patch("/admin/users/"+id+"/department",{department}),onSuccess:()=>{qc.invalidateQueries({queryKey:["admin-users"]});qc.invalidateQueries({queryKey:["task-directory"]});}});
   if (isLoading || !data) return <Loading />;
   const perms = Array.from(new Set(Object.values<any>(data.roles).flatMap((r) => r.permissions))).sort();
   return (
     <div>
       <PageHeader en="Users & Roles" title="사용자 및 권한" desc="역할 기반 접근 제어 (경영진 · 운영관리자 · 마케팅 · 상담 · 시스템 관리자)" />
       <Card title="사용자" className="mb-4">
-        <table className="w-full text-[12.5px]"><thead className="bg-ivory-200"><tr>{["이름", "이메일", "역할", "MFA", "최근 로그인", "상태"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+        <table className="w-full text-[12.5px]"><thead className="bg-ivory-200"><tr>{["이름", "이메일", "역할", "부서", "MFA", "최근 로그인", "상태"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
           <tbody>{data.users.map((u: any) => (
             <tr key={u.id}><td className="td font-medium text-navy">{u.name}</td><td className="td">{u.email}</td><td className="td"><Badge tone="navy">{u.role_name}</Badge></td>
-              <td className="td">{u.mfa_enabled ? <Badge tone="forest">사용</Badge> : <Badge>미사용</Badge>}</td><td className="td">{dt(u.last_login_at)}</td><td className="td">{u.is_active ? "활성" : "비활성"}</td></tr>))}</tbody></table>
-        <p className="text-[11.5px] text-charcoal-400 mt-3">사용자 추가·비활성화, 관리자 MFA(TOTP) 강제 적용은 운영 전환 단계에서 제공됩니다 (준비 중).</p>
+              <td className="td"><button className="btn-outline" onClick={()=>{const d=prompt("실제 부서명 입력 (빈 값은 미지정)",u.department||"");if(d!==null)change.mutate({id:u.id,department:d});}}>{u.department||"미지정"} · 변경</button></td><td className="td">{u.mfa_enabled ? <Badge tone="forest">사용</Badge> : <Badge>미사용</Badge>}</td><td className="td">{dt(u.last_login_at)}</td><td className="td">{u.is_active ? "활성" : "비활성"}</td></tr>))}</tbody></table>
+        {change.error&&<ErrorBox error={change.error}/>}<p className="text-[11.5px] text-charcoal-400 mt-3">부서명은 직접 지정할 수 있습니다. 데모의 기본 부서는 실제 조직도가 아닙니다. 사용자 추가·비활성화, 관리자 MFA(TOTP) 강제 적용은 운영 전환 단계에서 제공됩니다 (준비 중).</p>
       </Card>
       <Card title="역할별 권한 매트릭스">
         <div className="overflow-x-auto"><table className="text-[12px]"><thead className="bg-ivory-200"><tr><th className="th">권한</th>{Object.entries<any>(data.roles).map(([k, r]) => <th key={k} className="th text-center">{r.name}</th>)}</tr></thead>
