@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.api.common import num
 from app.core.db import get_db
-from app.core.deps import audit, require
+from app.core.deps import audit, has_perm, require
 from app.models import User
+from app.core.security import mask_name
 from app.services import ai
 
 router = APIRouter(prefix="/api", tags=["intelligence"])
@@ -27,10 +28,12 @@ def analytics(months: int = 12, user: User = Depends(require("analytics.view")),
     monthly = q(f"""SELECT to_char(date_trunc('month', p.paid_at AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM') AS month,
                     SUM(p.amount) paid, SUM(p.amount - p.net) refunded, SUM(p.net) net
                     FROM {NET_PAYMENTS} p WHERE {since} GROUP BY 1 ORDER BY 1""")
-    by_facility = q(f"""SELECT CASE WHEN f.category='practice' THEN '레슨실' ELSE f.name END AS name, SUM(p.net) net,
+    by_facility = q(f"""WITH collected AS (
+                        SELECT p.reservation_id,SUM(p.net) net FROM {NET_PAYMENTS} p WHERE {since} GROUP BY p.reservation_id
+                        ) SELECT CASE WHEN f.category='practice' THEN '레슨실' ELSE f.name END AS name, SUM(p.net) net,
                         COUNT(*) cnt, SUM(EXTRACT(EPOCH FROM (r.end_at-r.start_at))/3600) hours
-                        FROM {NET_PAYMENTS} p JOIN reservations r ON r.id=p.reservation_id JOIN facilities f ON f.id=r.facility_id
-                        WHERE {since} GROUP BY 1 ORDER BY 2 DESC""")
+                        FROM collected p JOIN reservations r ON r.id=p.reservation_id JOIN facilities f ON f.id=r.facility_id
+                        GROUP BY 1 ORDER BY 2 DESC""")
     for f in by_facility:
         f["per_hour"] = round(f["net"] / f["hours"]) if f["hours"] else None
     by_type = q(f"""SELECT t.type, SUM(p.net) net FROM {NET_PAYMENTS} p JOIN customers c ON c.id=p.customer_id
@@ -57,8 +60,11 @@ def analytics(months: int = 12, user: User = Depends(require("analytics.view")),
            WHERE r.status IN ('confirmed','completed') GROUP BY 1) x) cross_use_rate""")[0]
     camps = q("""SELECT name, channel, sent_count, reservation_count, attributed_revenue FROM campaigns
                  WHERE status='done' ORDER BY attributed_revenue DESC LIMIT 8""")
+    if not has_perm(user, "pii.view"):
+        for row in top:
+            row["name"] = mask_name(row["name"])
     return {"monthly": monthly, "by_facility": by_facility, "by_customer_type": by_type, "by_channel": by_channel,
-            "new_vs_existing": new_vs, "top_customers": top, "kpi": kpi, "campaigns": camps,
+            "new_vs_existing": new_vs, "top_customers": top, "kpi": kpi, "campaigns": [],
             "notice": "회계 시스템 미연동: 결제액-환불액 기준 추정 매출이며 확정 회계 매출이 아닙니다. 예약금액·계약금액과 구분됩니다."}
 
 
@@ -76,7 +82,17 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
         audit(db, user, "ai_blocked", "ai", None, {"q": body.question[:100]})
         db.commit()
         return {"blocked": True, "answer": str(e)}
-    audit(db, user, "ai_query", "ai", None, {"q": body.question[:100]})
+    if not has_perm(user, "pii.view") and result.get("table"):
+        table = result["table"]
+        for col in ("고객명", "이름"):
+            if col in table["columns"]:
+                idx = table["columns"].index(col)
+                for row in table["rows"]:
+                    original = row[idx]
+                    if isinstance(original, str):
+                        row[idx] = mask_name(original)
+                        result["answer"] = result["answer"].replace(original, row[idx])
+    audit(db, user, "ai_query", "ai", None)
     db.commit()
     return result
 

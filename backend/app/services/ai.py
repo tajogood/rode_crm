@@ -94,14 +94,14 @@ def _practice_heavy(db, q, now):
     rows = _q(db, """
         SELECT c.id, c.crm_no, c.name, c.instrument, COUNT(*) AS cnt
         FROM reservations r JOIN facilities f ON f.id = r.facility_id JOIN customers c ON c.id = r.customer_id
-        WHERE f.category = 'practice' AND r.status IN ('confirmed','completed')
-          AND r.start_at >= now() - interval '180 days' AND c.status = 'active'
-        GROUP BY c.id HAVING COUNT(*) >= :n ORDER BY cnt DESC LIMIT 50""", n=n)
+        WHERE f.category = 'practice' AND r.status = 'completed'
+          AND r.start_at >= now() - interval '180 days' AND r.end_at <= now() AND c.status = 'active'
+        GROUP BY c.id HAVING COUNT(*) >= :n ORDER BY cnt DESC""", n=n)
     return {
         "answer": f"최근 6개월간 연습실(레슨실)을 {n}회 이상 이용한 고객은 {len(rows)}명입니다."
                   + (f" 가장 많이 이용한 고객은 {rows[0]['name']}님({rows[0]['cnt']}회)입니다." if rows else ""),
         "table": {"columns": ["고객번호", "고객명", "악기", "이용 횟수"],
-                  "rows": [[r["crm_no"], r["name"], r["instrument"] or "-", r["cnt"]] for r in rows]},
+                  "rows": [[r["crm_no"], r["name"], r["instrument"] or "-", r["cnt"]] for r in rows[:50]]},
         "period": f"{(now - timedelta(days=180)):%Y-%m-%d} ~ {now:%Y-%m-%d}",
         "basis": "예약 데이터 중 시설 유형=연습실, 상태=확정/이용완료 건수 집계",
         "links": [{"label": "연습실 정기 이용 고객 세그먼트", "href": "/segments"}],
@@ -115,7 +115,7 @@ def _vip_no_hall(db, q, now):
         WHERE c.status='active' AND c.grade IN ('VIP','골드') AND NOT EXISTS (
           SELECT 1 FROM reservations r JOIN facilities f ON f.id=r.facility_id
           WHERE r.customer_id=c.id AND f.category='hall' AND r.status IN ('confirmed','completed'))
-        ORDER BY c.total_amount DESC LIMIT 50""")
+        ORDER BY c.total_amount DESC""")
     return {
         "answer": f"공연장(콘서트홀·체임버홀)을 아직 대관하지 않은 우수 고객(VIP·골드)은 {len(rows)}명입니다. "
                   "연습실·녹음 이용이 많은 고객 위주로 리사이틀 대관 제안을 추천합니다.",
@@ -174,7 +174,7 @@ def _top_reels(db, q, now):
     def er(r):
         return (r["likes"] + r["comments"] + (r["saves"] or 0) + (r["shares"] or 0)) / max(r["reach"] or 1, 1) * 100
     return {
-        "answer": f"조회수 기준 상위 인스타그램 릴스 {len(rows)}개입니다. 공연 리허설·비하인드 영상의 저장·공유가 높게 나타납니다. "
+        "answer": f"조회수 기준 상위 인스타그램 릴스 {len(rows)}개입니다. "
                   "참여율은 CRM 계산 지표(좋아요+댓글+저장+공유 ÷ 도달)입니다.",
         "table": {"columns": ["제목", "게시일", "조회수", "도달", "참여율(CRM 계산)"],
                   "rows": [[r["title"], f"{r['posted_at'].astimezone(KST):%Y-%m-%d}", f"{r['views']:,}",

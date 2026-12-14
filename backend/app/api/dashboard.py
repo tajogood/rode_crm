@@ -8,6 +8,7 @@ from app.api.common import KST, num, pct_change, period_window
 from app.core.db import get_db
 from app.core.deps import require
 from app.models import User
+from app.services.facility_insights import calculate
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -115,19 +116,18 @@ def dashboard(period: str = "30d", facility_id: int | None = None, customer_type
     inflow = all_(f"""SELECT COALESCE(c.first_channel,'unknown') channel, COUNT(*) cnt FROM customers c
         WHERE c.status='active' AND c.created_at >= :e - interval '365 days' {cust_type_sql} GROUP BY 1 ORDER BY 2 DESC""")
 
-    util = all_(f"""SELECT f.id, f.name, f.category,
-        COALESCE(SUM(EXTRACT(EPOCH FROM (LEAST(r.end_at, :e) - GREATEST(r.start_at, :s)))/3600)
-          FILTER (WHERE r.id IS NOT NULL),0) booked,
-        (f.close_hour - f.open_hour) * :days
-          - COALESCE((SELECT SUM(EXTRACT(EPOCH FROM (fc.end_at - fc.start_at))/3600) FROM facility_closures fc
-                      WHERE fc.facility_id=f.id AND fc.start_at >= :s AND fc.start_at < :e),0) available
-        FROM facilities f LEFT JOIN reservations r ON r.facility_id=f.id AND r.status IN ('confirmed','completed')
-          AND r.start_at < :e AND r.end_at > :s
-        WHERE f.is_active AND f.category <> 'stay' {('AND f.id = :fid' if facility_id else '')}
-        GROUP BY f.id ORDER BY f.sort_order""", days=days)
+    # Same capacity calculation as the facility analysis screen.
+    facilities = all_(f"""SELECT f.id,f.name,f.category,f.open_hour,f.close_hour FROM facilities f
+        WHERE f.is_active AND f.category<>'stay' {('AND f.id=:fid' if facility_id else '')} ORDER BY f.sort_order""")
+    bookings = all_(f"""SELECT r.facility_id,r.start_at,r.end_at FROM reservations r
+        LEFT JOIN customers c ON c.id=r.customer_id WHERE r.status IN ('confirmed','completed')
+        AND r.start_at<:e AND r.end_at>:s {f_sql}""")
+    closures = all_("SELECT facility_id,start_at,end_at FROM facility_closures WHERE start_at<:e AND end_at>:s")
+    util = [{"name":x["name"],"category":x["category"],"booked":x["occupied_hours"] or 0,
+             "available":x["available_hours"] or 0} for x in calculate(facilities,bookings,closures,{},start.astimezone(KST),end.astimezone(KST))["facilities"]]
     groups: dict[str, dict] = {}
     for u in util:
-        label = "레슨실(11)" if u["category"] == "practice" else u["name"]
+        label = "레슨실" if u["category"] == "practice" and not facility_id else u["name"]
         g = groups.setdefault(label, {"name": label, "booked": 0.0, "available": 0.0})
         g["booked"] += float(u["booked"])
         g["available"] += float(u["available"])
@@ -159,8 +159,7 @@ def dashboard(period: str = "30d", facility_id: int | None = None, customer_type
                               "note": "Instagram 팔로워"},
             "sns_reach": {"value": ig["reach_cur"], "change": pct_change(ig["reach_cur"], ig["reach_prev"]),
                           "note": "Instagram 공식 도달 합계 (데모)"},
-            "campaign_conversion": {"value": round(camp["conv"] / camp["sent"] * 100, 2) if camp["sent"] else None,
-                                    "note": "최근 12개월 발송 대비 예약 전환"},
+            "campaign_conversion": {"value": None, "status": "미집계", "note": "전환 추적 데이터 확보 후 산출"},
             "web_visitors": {"value": None, "status": "미연동", "note": "GA4 설치 여부 확인 전"},
         },
         "trend": [{"month": t["month"], "revenue": num(t["revenue"]), "reservations": t["reservations"]} for t in trend],

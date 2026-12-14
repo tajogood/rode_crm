@@ -77,6 +77,7 @@ def merge_customers(db: Session, primary_id: int, secondary_id: int, mode: str, 
         "types": secondary.types, "interests": secondary.interests, "marketing_consent": secondary.marketing_consent,
     }, "primary_before": {"types": primary.types, "interests": primary.interests,
                           "phone": primary.phone, "email": primary.email,
+                          "phone_normalized": primary.phone_normalized, "email_normalized": primary.email_normalized,
                           "marketing_consent": primary.marketing_consent}}
     for model, col in MOVABLE:
         ids = db.scalars(select(model.id).where(col == secondary_id)).all()
@@ -130,6 +131,11 @@ def undo_merge(db: Session, history_id: int) -> None:
     pb = snap["primary_before"]
     primary.types, primary.interests = pb["types"], pb["interests"]
     primary.marketing_consent = pb["marketing_consent"]
+    primary.phone, primary.email = pb["phone"], pb["email"]
+    if "phone_normalized" in pb:
+        primary.phone_normalized = pb["phone_normalized"]
+    if "email_normalized" in pb:
+        primary.email_normalized = pb["email_normalized"]
     secondary = db.get(Customer, sec_id)
     secondary.status = "active"
     secondary.merged_into_id = None

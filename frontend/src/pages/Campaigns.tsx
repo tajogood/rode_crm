@@ -32,8 +32,8 @@ export default function Campaigns() {
                   <td className="td">{date(c.scheduled_at)}</td>
                   <td className="td text-right">{c.audience_count.toLocaleString()}</td><td className="td text-right">{c.sent_count.toLocaleString()}</td>
                   <td className="td text-right">{c.ctr !== null ? `${c.ctr}%` : "-"}</td><td className="td text-right">{c.inquiry_count}</td>
-                  <td className="td text-right">{c.reservation_count}{c.conversion !== null ? <span className="text-charcoal-400"> ({c.conversion}%)</span> : ""}</td>
-                  <td className="td text-right">{won(c.attributed_revenue, true)}</td>
+                  <td className="td text-right">미집계</td>
+                  <td className="td text-right">미집계</td>
                   <td className="td">
                     {c.status === "draft" && can("campaigns.edit") && <button className="btn-outline h-7" onClick={() => act.mutate({ id: c.id, a: "request-approval" })}>승인 요청</button>}
                     {c.status === "pending_approval" && can("campaigns.approve") && <button className="btn-gold h-7" onClick={() => act.mutate({ id: c.id, a: "approve" })}>승인</button>}

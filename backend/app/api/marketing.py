@@ -189,10 +189,10 @@ def camp_out(c: Campaign) -> dict:
     return {"id": c.id, "name": c.name, "objective": c.objective, "channel": c.channel, "status": c.status,
             "segment_id": c.segment_id, "performance_id": c.performance_id, "scheduled_at": c.scheduled_at,
             "audience_count": c.audience_count, "sent_count": c.sent_count, "click_count": c.click_count,
-            "inquiry_count": c.inquiry_count, "reservation_count": c.reservation_count,
-            "attributed_revenue": num(c.attributed_revenue), "utm_campaign": c.utm_campaign, "message": c.message,
+            "inquiry_count": c.inquiry_count, "reservation_count": None,
+            "attributed_revenue": None, "utm_campaign": c.utm_campaign, "message": c.message,
             "ctr": round(c.click_count / c.sent_count * 100, 1) if c.sent_count else None,
-            "conversion": round(c.reservation_count / c.sent_count * 100, 2) if c.sent_count else None}
+            "conversion": None}
 
 
 @router.get("/campaigns")

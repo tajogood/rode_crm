@@ -71,7 +71,7 @@ export default function Dashboard() {
             <Kpi label="신규 상담" value={n(k.new_conversations.value)} sub={<Change v={k.new_conversations.change} suffix="직전 기간 대비" />} to="/inbox" />
             <Kpi label="미처리 상담" value={n(k.open_conversations.value)} sub={`기한 초과 ${k.open_conversations.overdue}건`} tone="down" to="/inbox?status=open" />
             <Kpi label="Instagram 팔로워" value={n(k.sns_followers.value)} sub={k.sns_followers.change_abs !== null ? `+${n(k.sns_followers.change_abs)} (${periodLabel})` : undefined} tone="up" to="/social" />
-            <Kpi label="캠페인 예약 전환율" value={k.campaign_conversion.value !== null ? `${k.campaign_conversion.value}%` : "데이터 없음"} sub="최근 12개월" to="/campaigns" />
+            <Kpi label="캠페인 예약 전환율" value="미집계" sub="전환 추적 데이터 확보 후" to="/campaigns" />
             <div className="card px-4 py-3.5" title={k.web_visitors.note}>
               <div className="text-[12px] text-charcoal-400">홈페이지 방문자</div>
               <NotConnected desc="GA4 설치 확인 전 · 0 아님" />
@@ -155,11 +155,11 @@ export default function Dashboard() {
                 ))}
               </ul>
             </Card>
-            <Card title={`시설별 가동률 (${periodLabel})`} actions={<span className="text-[11px] text-charcoal-400">휴관·점검 반영</span>}>
+            <Card title={`시설별 가동률 (${periodLabel})`} actions={<span className="text-[11px] text-charcoal-400">예약 점유 · 휴관·점검 반영</span>}>
               <ul className="space-y-2.5">
                 {data.utilization.map((u: any) => (
                   <li key={u.name}>
-                    <div className="flex justify-between text-[12.5px] mb-1"><span>{u.name}</span><span className="text-navy font-medium">{u.rate ?? "-"}%</span></div>
+                    <div className="flex justify-between text-[12.5px] mb-1"><span>{u.name}</span><span className="text-navy font-medium">{u.rate == null ? "—" : u.rate + "%"}</span></div>
                     <div className="h-1.5 rounded-full bg-ivory-300"><div className="h-full rounded-full bg-navy" style={{ width: `${Math.min(u.rate ?? 0, 100)}%` }} /></div>
                   </li>
                 ))}
