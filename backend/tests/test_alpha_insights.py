@@ -97,3 +97,41 @@ def test_gemini_provider_mock(monkeypatch):
     assert customer_context.recommend(settings, {"schema_version":1}) == "검토용 Gemini 추천"
     settings.demo_mode = False
     assert not customer_context.enabled(settings)
+
+
+def test_gemini_truncated_response_shows_warning():
+    from app.services.customer_context import gemini_answer
+    answer = gemini_answer({"candidates":[{"finishReason":"MAX_TOKENS",
+        "content":{"parts":[{"thought":True,"text":"private"},{"text":"추천 일부"}]}}]})
+    assert "미완성 응답" in answer
+    assert "추천 일부" in answer
+    assert "private" not in answer
+
+def test_gemini_empty_and_blocked_response():
+    import pytest
+    from app.services.customer_context import gemini_answer, AIResponseError
+    with pytest.raises(AIResponseError, match="토큰 한도"):
+        gemini_answer({"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"thought":True,"text":"private"}]}}]})
+    with pytest.raises(AIResponseError, match="입력을 차단"):
+        gemini_answer({"promptFeedback":{"blockReason":"SAFETY"}})
+    with pytest.raises(AIResponseError, match="본문이 비어"):
+        gemini_answer({"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":True,"text":"private"}]}}]})
+    with pytest.raises(AIResponseError, match="안전"):
+        gemini_answer({"candidates":[{"finishReason":"SAFETY","content":{"parts":[{"text":"not shown"}]}}]})
+
+def test_gemini_api_error_diagnostics(client, admin, monkeypatch):
+    import httpx
+    from app.services import customer_context
+    monkeypatch.setattr(customer_context, "enabled", lambda settings: True)
+    cid=client.get("/api/customers?size=1",headers=admin).json()["items"][0]["id"]
+    url=f"/api/customers/{cid}/recommendation"
+    def timeout(*args):
+        raise httpx.ReadTimeout("test timeout")
+    monkeypatch.setattr(customer_context,"recommend",timeout)
+    r=client.post(url,headers=admin)
+    assert r.status_code==504 and "90초" in r.json()["detail"]
+    def empty(*args):
+        raise customer_context.AIResponseError("Gemini 호출은 성공했지만 추천 본문이 비어 있습니다.")
+    monkeypatch.setattr(customer_context,"recommend",empty)
+    r=client.post(url,headers=admin)
+    assert r.status_code==502 and "본문이 비어" in r.json()["detail"]

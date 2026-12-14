@@ -123,26 +123,64 @@ def enabled(settings):
     _, model, key = provider_config(settings)
     return bool(model and key and (settings.demo_mode or settings.llm_allow_customer_data))
 
+class AIResponseError(ValueError):
+    """Safe, user-facing provider response error; never include raw payload or credentials."""
+
+
+def gemini_answer(payload):
+    import logging
+    log = logging.getLogger("rode.ai")
+    candidates = payload.get("candidates") or []
+    feedback = payload.get("promptFeedback") or {}
+    if not candidates:
+        if feedback.get("blockReason"):
+            log.warning("Gemini response: prompt blocked")
+            raise AIResponseError("Gemini가 입력을 차단했습니다. 분석 데이터와 안전 설정을 확인하세요.")
+        log.warning("Gemini response: no candidates")
+        raise AIResponseError("Gemini 응답에 추천 결과가 없습니다. 모델 설정을 확인하세요.")
+    candidate = candidates[0]
+    reason = candidate.get("finishReason")
+    parts = (candidate.get("content") or {}).get("parts") or []
+    answer = "\n".join(p["text"] for p in parts
+                       if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")).strip()
+    usage = payload.get("usageMetadata") or {}
+    # Only bounded status flags and token counts; do not log the prompt, text, key or raw response.
+    safe_reason = reason if reason in (None, "STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "OTHER", "BLOCKLIST",
+                                      "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "CONTINUATION") else "UNKNOWN"
+    counts = {k: v for k, v in usage.items()
+              if k in ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount")
+              and isinstance(v, int)}
+    log.info("Gemini response: finish=%s visible_chars=%d tokens=%s", safe_reason, len(answer), counts)
+    if reason == "MAX_TOKENS":
+        if answer:
+            return "[미완성 응답 · 토큰 한도에 도달했습니다. 아래 내용은 참고용이며 직원 검토가 필요합니다.]\n\n" + answer
+        raise AIResponseError("Gemini가 토큰 한도에 도달하여 추천 본문을 반환하지 못했습니다. GEMINI_MAX_OUTPUT_TOKENS 설정을 확인하세요.")
+    if reason not in (None, "STOP"):
+        if reason in ("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION"):
+            raise AIResponseError("Gemini가 안전 또는 콘텐츠 정책으로 응답을 중단했습니다 (" + safe_reason + ").")
+        raise AIResponseError("Gemini가 응답을 완료하지 못했습니다 (" + safe_reason + ").")
+    if not answer:
+        raise AIResponseError("Gemini 호출은 성공했지만 추천 본문이 비어 있습니다.")
+    return answer
+
+
 def recommend(settings, context):
     if not enabled(settings):
         raise ValueError("AI API 미설정 또는 운영 데이터 전송 미승인")
     provider, model, key = provider_config(settings)
     prompt = build_prompt(context)
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
         if provider == "Gemini":
+            generation = {"maxOutputTokens": getattr(settings, "gemini_max_output_tokens", 8192)}
+            if model.startswith("gemini-3") and "flash" in model:
+                generation["thinkingConfig"] = {"thinkingLevel": "LOW"}
             res = client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key},
                 json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                      "generationConfig": {"maxOutputTokens": 4096}})
+                      "generationConfig": generation})
             res.raise_for_status()
-            candidates = res.json().get("candidates") or []
-            candidate = candidates[0] if candidates else {}
-            if candidate.get("finishReason") not in (None, "STOP"):
-                raise ValueError("Gemini 응답이 완료되지 않았습니다.")
-            parts = candidate.get("content", {}).get("parts", [])
-            answer = "\n".join(p["text"] for p in parts
-                               if isinstance(p.get("text"), str) and not p.get("thought"))
+            answer = gemini_answer(res.json())
         else:
             res = client.post("https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": "Bearer " + key},
@@ -151,5 +189,5 @@ def recommend(settings, context):
             res.raise_for_status()
             answer = res.json()["choices"][0]["message"]["content"]
     if not isinstance(answer, str) or not answer.strip():
-        raise ValueError("AI 응답이 비어 있습니다.")
+        raise AIResponseError("AI 응답이 비어 있습니다.")
     return answer

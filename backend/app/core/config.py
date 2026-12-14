@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4.1-mini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
+    gemini_max_output_tokens: int = 8192
     llm_allow_customer_data: bool = False
 
     # 시드 데이터 규모

@@ -1,5 +1,6 @@
 """Alpha insights: data preparation and filtered capacity analytics."""
 import json
+import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,6 +17,7 @@ from app.services import customer_context, facility_insights
 
 router = APIRouter(prefix="/api", tags=["alpha-insights"])
 KST = ZoneInfo("Asia/Seoul")
+log = logging.getLogger("rode.ai")
 
 def context_for(cid, user, db):
     if not has_perm(user, "ai.use"):
@@ -46,11 +48,29 @@ def recommendation(cid: int, user: User = Depends(require("customers.view")), db
     try:
         answer = customer_context.recommend(settings, context)
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 429:
+        status = exc.response.status_code
+        log.warning("AI provider HTTP failure: status=%s", status)
+        if status == 429:
             raise HTTPException(429, "AI API 호출 한도 초과. 할당량 및 결제 설정을 확인하세요.")
-        raise HTTPException(502, "AI 추천 호출 실패. API 키, 모델 및 권한을 확인하세요.")
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(502, "AI 추천 호출 실패. 모델·API 설정 및 연결을 확인하세요.")
+        if status in (401, 403):
+            raise HTTPException(502, f"AI 제공자 인증 또는 권한 오류 (HTTP {status}). API 키와 프로젝트 권한을 확인하세요.")
+        if status == 400:
+            raise HTTPException(502, "AI 제공자가 요청 설정을 거부했습니다 (HTTP 400). 모델 및 생성 옵션을 확인하세요.")
+        if status == 404:
+            raise HTTPException(502, "AI 모델을 찾을 수 없습니다 (HTTP 404). 모델명과 사용 가능 여부를 확인하세요.")
+        raise HTTPException(502, f"AI 제공자 응답 오류 (HTTP {status}).")
+    except httpx.TimeoutException:
+        log.warning("AI provider timeout")
+        raise HTTPException(504, "AI 응답 대기시간(90초)을 초과했습니다. 제공자에서 요청이 처리되었을 수 있습니다. 잠시 후 다시 시도하세요.")
+    except customer_context.AIResponseError as exc:
+        log.warning("AI provider returned no complete usable response")
+        raise HTTPException(502, str(exc))
+    except httpx.RequestError as exc:
+        log.warning("AI provider network error: %s", type(exc).__name__)
+        raise HTTPException(502, "AI API 네트워크 연결 실패. 서버의 인터넷 연결 및 DNS를 확인하세요.")
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        log.warning("AI response format error: %s", type(exc).__name__)
+        raise HTTPException(502, "AI 제공자 응답 형식을 해석할 수 없습니다. 서버 로그를 확인하세요.")
     provider, model, _ = customer_context.provider_config(settings)
     audit(db, user, "ai_recommendation", "customer", cid, {"provider": provider, "model": model})
     db.commit()
