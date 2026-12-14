@@ -29,17 +29,21 @@ def period_for(question,today):
             if 1<=(e-s).days<=366: return s,e
         except ValueError: pass
         raise ValueError("날짜 범위는 유효한 YYYY-MM-DD 형식으로 최대 366일을 지정하세요.")
-    explicit=re.findall(r"(?<!\d)(?:(\d{4})년)?(\d{1,2})월(?!별)",q)
-    if explicit:
-        if len(explicit)!=1: raise ValueError("월 비교는 지난달과 이번 달 또는 월별 추세로 요청하세요.")
-        year,month=explicit[0]
-        try:
-            y=int(year) if year else today.year-1 if "작년" in q else today.year
-            s=date(y,int(month),1)
-            return s,month_shift(s,1)
-        except ValueError: raise ValueError("올바른 연도와 월을 입력하세요.")
     first=today.replace(day=1)
     monday=today-timedelta(days=today.weekday())
+    duration=re.search(r"(?:최근|지난|과거)?(\d+)(개월|달|주|일|년)(?:동안|간)?",q)
+    if duration:
+        n=int(duration[1])
+        unit=duration[2]
+        if not 1<=n<=({"개월":12,"달":12,"주":52,"일":366,"년":1}[unit]):
+            raise ValueError("조회 기간은 최대 12개월 또는 366일입니다.")
+        if unit in ("개월","달"):
+            return month_shift(first,1-n),today+timedelta(days=1)
+        days=n*{"주":7,"일":1,"년":365}[unit]
+        return today-timedelta(days=days-1),today+timedelta(days=1)
+    explicit=explicit_months(q,today)
+    if explicit:
+        return explicit[0],month_shift(explicit[-1],1)
     if "다음달" in q: return month_shift(first,1),month_shift(first,2)
     if "다음주" in q: return monday+timedelta(days=7),monday+timedelta(days=14)
     if "지난달" in q or "전월" in q: return month_shift(first,-1),first
@@ -50,14 +54,24 @@ def period_for(question,today):
     if "오늘" in q or "금일" in q: return today,today+timedelta(days=1)
     if "작년" in q: return date(today.year-1,1,1),date(today.year,1,1)
     if "올해" in q: return date(today.year,1,1),today+timedelta(days=1)
-    m=re.search(r"최근(\d+)(개월|달|주|일|년)",q)
-    if m:
-        n=max(1,int(m[1]))
-        if m[2] in ("개월","달"):
-            return month_shift(first,-min(n,12)+1),today+timedelta(days=1)
-        days=min(366,n*{"주":7,"일":1,"년":365}[m[2]])
-        return today-timedelta(days=days-1),today+timedelta(days=1)
+    if any(w in q for w in ("월별","추세","추이")):
+        return month_shift(first,-5),today+timedelta(days=1)
     return today-timedelta(days=29),today+timedelta(days=1)
+
+def explicit_months(question,today):
+    q=question.replace(" ","")
+    # Exclude durations such as 5개월 and years followed by duration.
+    matches=re.findall(r"(?<![\d개])(?:(\d{4})년)?(\d{1,2})월(?!별)",q)
+    months=[]
+    year=today.year-1 if "작년" in q else today.year
+    for y,m in matches:
+        if y:year=int(y)
+        try:months.append(date(year,int(m),1))
+        except ValueError:raise ValueError("올바른 연도와 월을 입력하세요.")
+    months=sorted(set(months))
+    if months and (months[-1].year-months[0].year)*12+months[-1].month-months[0].month>=12:
+        raise ValueError("조회 기간은 최대 12개월입니다.")
+    return months
 
 def topics(question):
     q=question.replace(" ","")
@@ -86,19 +100,28 @@ def build(db,question,permissions,demo_mode):
     start,end=period_for(question,today)
     q=question.replace(" ","")
     both=("지난달" in q or "전월" in q) and "이번달" in q
+    explicit=explicit_months(q,today)
     if both: start,end=today.replace(day=1),today+timedelta(days=1)
+    if explicit and end>today and explicit[-1]==today.replace(day=1): end=today+timedelta(days=1)
+    compare_explicit=len(explicit)>1 and any(w in q for w in ("비교","대비","증감"))
+    if compare_explicit:
+        start=explicit[-1]
+        end=min(month_shift(start,1),today+timedelta(days=1)) if start<=today else month_shift(start,1)
     # Do not execute occupancy loops for a simple financial or reservation-count question.
     opts={"capacity":"capacity" in groups,"facility_cash":"cash" in groups and "시설" in q and "reservations.view" in permissions}
     current=reporting.summary(db,start,end,selected,**opts)
     data={"period":current,"demo_mode":demo_mode,"topics":sorted(groups)}
-    if both or any(w in q for w in ("비교","대비","증감")):
+    if compare_explicit:
+        data["monthly"]=[reporting.summary(db,m,min(month_shift(m,1),today+timedelta(days=1)) if m<=today else month_shift(m,1),selected,**opts) for m in explicit]
+        if len(explicit)==2:data["previous"]=data["monthly"][0]
+    elif both or any(w in q for w in ("비교","대비","증감")):
         if both:
             ps=month_shift(start,-1)
             pe=start # prior full calendar month, explicitly marked as unlike current partial month
         else:
             ps,pe=start-(end-start),start
         data["previous"]=reporting.summary(db,ps,pe,selected,**opts)
-    if any(w in q for w in ("월별","추세","추이")):
+    if not compare_explicit and any(w in q for w in ("월별","추세","추이")):
         months=[]
         a=start
         while a<end:
@@ -169,7 +192,7 @@ def direct_answer(data):
             if parts:lines.append(f["name"]+": "+", ".join(parts))
     for r in p.get("customer_channels",[]):lines.append(str(r["channel"])+": "+fmt("new_customers",r["count"]))
     for r in p.get("sns",[]):lines.append(str(r["platform"])+": 도달 "+str(r.get("reach"))+" / 조회 "+str(r.get("views")))
-    for r in data.get("monthly",[]):
+    for r in ([] if "previous" in data and len(data.get("monthly",[]))==2 else data.get("monthly",[])):
         lines.append(period_label(r)+": "+", ".join(labels[k]+" "+fmt(k,r[k]) for k in labels if k in r))
     return "\n".join(lines)
 

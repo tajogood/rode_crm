@@ -68,3 +68,19 @@ def test_explicit_month_direct(client,admin,monkeypatch):
     assert "2026-11-01 ~ 2026-11-30" in d["answer"]
     assert "순수납" in d["answer"]
     assert assistant_context.period_for("11월 매출은?",date(2026,12,15))==(date(2026,11,1),date(2026,12,1))
+
+def test_korean_duration_variants():
+    today=date(2026,12,15)
+    for phrase,n in [("2달간",2),("3달간",3),("5개월간",5),("최근 5개월",5),("지난 5개월 동안",5)]:
+        assert assistant_context.period_for(phrase+" 월별 매출 추세",today)==(date(2026,13-n,1),date(2026,12,16))
+    assert assistant_context.period_for("월별 매출 추세",today)==(date(2026,7,1),date(2026,12,16))
+    assert assistant_context.explicit_months("11월 매출과 12월 매출 비교표",today)==[date(2026,11,1),date(2026,12,1)]
+
+def test_month_comparison_and_duration_chart(client,admin,monkeypatch):
+    def fail(*a,**k):raise AssertionError("must not call Gemini")
+    monkeypatch.setattr(customer_context,"generate",fail)
+    for question,n in [("5개월간 월별 매출 추세",5),("3달간 월별 매출 추세",3),("11월 매출과 12월 매출 비교표",2)]:
+        r=client.post("/api/ai/ask",headers=admin,json={"question":question})
+        assert r.status_code==200,r.text
+        assert len(r.json()["chart"]["rows"])==n
+        assert r.json()["timing_ms"]["ai"]==0
