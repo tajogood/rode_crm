@@ -28,10 +28,12 @@ def analytics(months: int = 12, user: User = Depends(require("analytics.view")),
     monthly = q(f"""SELECT to_char(date_trunc('month', p.paid_at AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM') AS month,
                     SUM(p.amount) paid, SUM(p.amount - p.net) refunded, SUM(p.net) net
                     FROM {NET_PAYMENTS} p WHERE {since} GROUP BY 1 ORDER BY 1""")
-    by_facility = q(f"""SELECT CASE WHEN f.category='practice' THEN '레슨실' ELSE f.name END AS name, SUM(p.net) net,
+    by_facility = q(f"""WITH collected AS (
+                        SELECT p.reservation_id,SUM(p.net) net FROM {NET_PAYMENTS} p WHERE {since} GROUP BY p.reservation_id
+                        ) SELECT CASE WHEN f.category='practice' THEN '레슨실' ELSE f.name END AS name, SUM(p.net) net,
                         COUNT(*) cnt, SUM(EXTRACT(EPOCH FROM (r.end_at-r.start_at))/3600) hours
-                        FROM {NET_PAYMENTS} p JOIN reservations r ON r.id=p.reservation_id JOIN facilities f ON f.id=r.facility_id
-                        WHERE {since} GROUP BY 1 ORDER BY 2 DESC""")
+                        FROM collected p JOIN reservations r ON r.id=p.reservation_id JOIN facilities f ON f.id=r.facility_id
+                        GROUP BY 1 ORDER BY 2 DESC""")
     for f in by_facility:
         f["per_hour"] = round(f["net"] / f["hours"]) if f["hours"] else None
     by_type = q(f"""SELECT t.type, SUM(p.net) net FROM {NET_PAYMENTS} p JOIN customers c ON c.id=p.customer_id

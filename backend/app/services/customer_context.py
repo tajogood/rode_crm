@@ -64,6 +64,21 @@ def prepare(db, customer, demo_mode):
                      THEN 'weekend' ELSE 'weekday' END day_group, COUNT(*) visits
                      FROM reservations r WHERE r.customer_id=:cid AND r.status='completed'
                      AND r.start_at>=:start AND r.start_at<:now AND r.end_at<=:now GROUP BY 1""")
+    cash = rows("""SELECT
+        (SELECT SUM(amount) FROM payments WHERE customer_id=:cid AND paid_at>=:start AND paid_at<:now) paid,
+        (SELECT SUM(rf.amount) FROM refunds rf JOIN payments p ON p.id=rf.payment_id
+            WHERE p.customer_id=:cid AND rf.refunded_at>=:start AND rf.refunded_at<:now) refunded""")[0]
+    net = None if cash["paid"] is None and cash["refunded"] is None else int((cash["paid"] or 0)-(cash["refunded"] or 0))
+    # Rounded monetary data, not exact personal transactions.
+    sequence = []
+    if count >= 5 and p["primary"]:
+        for r in rows(cohort + """, first_primary AS (
+            SELECT customer_id, MIN(start_at) first_at FROM peer_visits WHERE category=:primary GROUP BY customer_id
+        ) SELECT v.category, COUNT(DISTINCT v.customer_id) users FROM peer_visits v
+            JOIN first_primary fp ON fp.customer_id=v.customer_id
+            WHERE v.category<>:primary AND v.start_at>fp.first_at GROUP BY v.category ORDER BY v.category"""):
+            if r["category"] in CATEGORIES and r["users"] >= 5:
+                sequence.append({"category":r["category"],"customers":r["users"],"share_pct":round(100*r["users"]/count,1)})
     facilities = rows("SELECT DISTINCT category FROM facilities WHERE is_active ORDER BY category")
     return {
         "schema_version": 1, "demo_mode": demo_mode,
@@ -73,16 +88,18 @@ def prepare(db, customer, demo_mode):
             "types": sorted(set(customer.types or []) & set(CUSTOMER_TYPES)),
             "instrument": customer.instrument if customer.instrument in INSTRUMENTS else None,
             "completed_usage": usage, "weekday_weekend_usage": habits,
+            "net_receipts_365d_krw_rounded_10000": round(net/10000)*10000 if net is not None else None,
             "confirmed_next_90_days": [r for r in future if r["category"] in CATEGORIES],
         },
         "peer_patterns": {"selection": "same_primary_category" if p["primary"] else "all_other_visitors",
                           "primary_category": p["primary"] or None,
                           "sample_size": count if count >= 5 else None,
-                          "minimum_group_size": 5, "categories": patterns},
+                          "minimum_group_size": 5, "categories": patterns,
+                          "other_categories_used_after_first_primary_visit_in_period": sequence},
         "available_facility_categories": [r["category"] for r in facilities if r["category"] in CATEGORIES],
         "limitations": ["수집된 데이터만 사용; 미수집 이력은 알 수 없음",
                         "완료 이력만 과거 이용으로 계산; 미래 확정은 별도",
-                        "동료 고객 집계는 동시 이용 관계이며 구매 전환 확률이 아님",
+                        "동료 고객 집계는 동시 이용 및 기간 내 시간 순서이며 인과관계·구매 전환 확률이 아님",
                         "개인 식별자, 원문 상담, 연락처, 자유 텍스트 제외",
                         "5명 미만 집계 비공개; 실제 가격, 재고, 비용, SNS 귀속 매출 미확인"],
     }
@@ -94,7 +111,7 @@ def enabled(settings):
 def recommend(settings, context):
     if not enabled(settings):
         raise ValueError("GPT API 미설정 또는 운영 데이터 전송 미승인")
-    # The data preview is exactly the user message sent to the provider.
+    # Rebuild from current data on request; no arbitrary user-supplied prompt or SQL.
     with httpx.Client(timeout=45.0) as client:
         res = client.post("https://api.openai.com/v1/chat/completions",
             headers={"Authorization": "Bearer " + settings.llm_api_key},

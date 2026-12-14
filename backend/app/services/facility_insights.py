@@ -41,11 +41,18 @@ def calculate(facilities, reservations, closures, receipts, start, end):
         # Stay occupancy requires room count and room-night data; do not assume one room.
         if f["category"] != "stay" and 0 <= f["open_hour"] < f["close_hour"] <= 24:
             day = start.date()
-            while day < end.date():
+            while datetime.combine(day, time(0), tzinfo=start.tzinfo) < end:
+                day_start = datetime.combine(day, time(0), tzinfo=start.tzinfo)
+                day_end = day_start + timedelta(days=1)
+                daily_active = clipped(active, day_start, day_end)
+                daily_closed = clipped(closed, day_start, day_end)
                 for h in range(f["open_hour"],f["close_hour"]):
                     a = datetime.combine(day, time(h), tzinfo=start.tzinfo)
-                    b = a + timedelta(hours=1)
-                    av, us = slot_capacity(active,closed,a,b)
+                    b = min(a + timedelta(hours=1), end)
+                    a = max(a, start)
+                    if b <= a:
+                        continue
+                    av, us = slot_capacity(daily_active,daily_closed,a,b)
                     avail += av
                     used += us
                     cell = heat[(day.isoweekday(),h)]

@@ -38,6 +38,14 @@ export default function FacilityInsights({ filters }: { filters: Record<string, 
         <p className="text-[11px] text-charcoal-400 mt-2">0%는 운영 가능하지만 예약 없음, —는 운영시간 없음 또는 산출 불가. 중복·휴관 시간은 제외.</p>
       </Card>
     </div>
+    <Card title="시설별 순수납 비교 (결제 − 환불)">
+      <div style={{height:Math.max(220,d.facilities.length*26)}}><ResponsiveContainer>
+        <BarChart data={d.facilities.filter((f:any)=>f.net!=null)} layout="vertical" margin={{left:12,right:22}}>
+          <CartesianGrid strokeDasharray="3 3" horizontal={false}/><XAxis type="number" tickFormatter={v=>Math.round(v/10000)+"만"}/>
+          <YAxis type="category" dataKey="name" width={112} tick={{fontSize:11}}/>
+          <Tooltip formatter={(v:number)=>[money(v),"순수납"]}/><Bar dataKey="net" fill="#B39A6B" radius={[0,4,4,0]} barSize={14}/>
+        </BarChart></ResponsiveContainer></div>
+    </Card>
     <Card title="시설별 수납 및 공간 수익성 참고 지표">
       <div className="overflow-x-auto"><table className="w-full text-[12px]">
         <thead><tr>{["시설","운영 가능(h)","예약 점유(h)","가동률","결제","환불","순수납","운영 가능 시간당 순수납"].map(h=><th className="th" key={h}>{h}</th>)}</tr></thead>

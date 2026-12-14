@@ -155,11 +155,11 @@ export default function Dashboard() {
                 ))}
               </ul>
             </Card>
-            <Card title={`시설별 가동률 (${periodLabel})`} actions={<span className="text-[11px] text-charcoal-400">휴관·점검 반영</span>}>
+            <Card title={`시설별 가동률 (${periodLabel})`} actions={<span className="text-[11px] text-charcoal-400">예약 점유 · 휴관·점검 반영</span>}>
               <ul className="space-y-2.5">
                 {data.utilization.map((u: any) => (
                   <li key={u.name}>
-                    <div className="flex justify-between text-[12.5px] mb-1"><span>{u.name}</span><span className="text-navy font-medium">{u.rate ?? "-"}%</span></div>
+                    <div className="flex justify-between text-[12.5px] mb-1"><span>{u.name}</span><span className="text-navy font-medium">{u.rate == null ? "—" : u.rate + "%"}</span></div>
                     <div className="h-1.5 rounded-full bg-ivory-300"><div className="h-full rounded-full bg-navy" style={{ width: `${Math.min(u.rate ?? 0, 100)}%` }} /></div>
                   </li>
                 ))}

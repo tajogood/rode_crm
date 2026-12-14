@@ -45,3 +45,32 @@ def test_facility_endpoint(client, admin):
     assert all(f["category"]=="practice" for f in data["facilities"])
     assert all(c["rate"] is None or 0<=c["rate"]<=100 for c in data["heatmap"])
     assert client.get("/api/facility-insights?start=2026-01-01&end=2027-01-01",headers=admin).status_code==400
+
+
+def test_partial_day_capacity():
+    s=datetime(2026,12,14,9,30,tzinfo=timezone.utc)
+    e=s+timedelta(hours=1)
+    f=[{"id":1,"name":"Hall","category":"hall","open_hour":9,"close_hour":11}]
+    data=calculate(f,[{"facility_id":1,"start_at":s,"end_at":e}],[],{},s,e)
+    assert data["facilities"][0]["available_hours"]==1
+    assert data["facilities"][0]["rate"]==100
+
+def test_gpt_provider_mock(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import customer_context
+    settings=SimpleNamespace(llm_provider="openai",llm_api_key="test-only",llm_model="test-model",
+                             demo_mode=False,llm_allow_customer_data=False)
+    assert not customer_context.enabled(settings)
+    settings.demo_mode=True
+    assert customer_context.enabled(settings)
+    import httpx
+    def handle(req):
+        import json
+        body=json.loads(req.content)
+        assert body["model"]=="test-model"
+        assert body["store"] is False
+        assert '"schema_version": 1' in body["messages"][0]["content"]
+        return httpx.Response(200,json={"choices":[{"message":{"content":"검토용 추천"}}]})
+    real_client=httpx.Client
+    monkeypatch.setattr(customer_context.httpx,"Client",lambda **kw:real_client(transport=httpx.MockTransport(handle),**kw))
+    assert customer_context.recommend(settings,{"schema_version":1})=="검토용 추천"
