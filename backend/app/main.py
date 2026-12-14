@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 
-from app.api import admin, auth, customers, dashboard, inbox, integrations, intelligence, insights, marketing, reservations, segments
+from app.api import admin, auth, customers, dashboard, inbox, integrations, intelligence, insights, marketing, reports, reservations, segments
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 
@@ -48,7 +48,7 @@ app = FastAPI(title="RODE CRM API", version="0.1.0", lifespan=lifespan, docs_url
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 
-for r in (auth, dashboard, customers, segments, inbox, reservations, marketing, intelligence, integrations, admin, insights):
+for r in (auth, dashboard, customers, segments, inbox, reservations, marketing, intelligence, integrations, admin, insights, reports):
     app.include_router(r.router)
 
 

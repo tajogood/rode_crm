@@ -165,10 +165,13 @@ def gemini_answer(payload):
 
 
 def recommend(settings, context):
+    return generate(settings, build_prompt(context))
+
+
+def generate(settings, prompt):
     if not enabled(settings):
         raise ValueError("AI API 미설정 또는 운영 데이터 전송 미승인")
     provider, model, key = provider_config(settings)
-    prompt = build_prompt(context)
     with httpx.Client(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
         if provider == "Gemini":
             generation = {"maxOutputTokens": getattr(settings, "gemini_max_output_tokens", 8192)}

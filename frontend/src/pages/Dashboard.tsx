@@ -30,6 +30,7 @@ export default function Dashboard() {
     <div>
       <PageHeader en="Business Overview" title="경영 대시보드" desc="고객, 시설 운영 및 디지털 마케팅 종합 현황 · 기준 Asia/Seoul"
         actions={<>
+          <Link to="/briefing" className="btn-outline">일일 경영 브리핑</Link>
           <select className="input" value={facility} onChange={(e) => setFacility(e.target.value)} aria-label="시설 필터">
             <option value="">전체 시설</option>
             {meta?.facilities?.map((f: any) => <option key={f.id} value={f.id}>{f.name}</option>)}

@@ -12,18 +12,19 @@ export default function AIAssistant() {
   const [q, setQ] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const { data: sugg } = useQuery({ queryKey: ["ai-sugg"], queryFn: () => api.get<string[]>("/ai/suggestions") });
+  const { data: status } = useQuery({queryKey:["ai-status"],queryFn:()=>api.get("/ai/status")});
   const ask = useMutation({
     mutationFn: (question: string) => api.post("/ai/ask", { question }),
     onSuccess: (res) => setMsgs((m) => [...m, { role: "ai", text: res.answer, res }]),
     onError: (e) => setMsgs((m) => [...m, { role: "ai", text: (e as Error).message }]),
   });
-  const submit = (text: string) => { if (!text.trim()) return; setMsgs((m) => [...m, { role: "user", text }]); setQ(""); ask.mutate(text); };
+  const submit = (text: string) => { if (!text.trim() || ask.isPending) return; setMsgs((m) => [...m, { role: "user", text }]); setQ(""); ask.mutate(text); };
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
 
   return (
     <div>
-      <PageHeader en="AI Assistant" title="AI 경영·마케팅 비서" desc="CRM 내부 데이터를 검증된 읽기 전용 조회로 분석합니다. 고객에게 직접 연락하거나 데이터를 수정하지 않습니다."
-        actions={<Badge tone="amber">Phase 1 · 규칙 기반 분석 (LLM 미연동)</Badge>} />
+      <PageHeader en="AI Assistant" title="AI 경영·마케팅 비서" desc="질문에 필요한 CRM 집계 데이터를 Gemini 등 설정된 AI에 전달하여 분석합니다. 고객에게 직접 연락하거나 데이터를 수정하지 않습니다."
+        actions={<Badge tone={status?.available?"forest":"amber"}>{status?.available?status.provider+" · "+status.model+" · 설정됨":"AI 미설정 · 기존 분석"}</Badge>} />
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-4">
         <div className="card flex flex-col h-[calc(100vh-200px)] min-h-[520px]">
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -41,7 +42,7 @@ export default function AIAssistant() {
                 ) : (
                   <div className="rounded-xl border border-ivory-400 bg-white px-4 py-3 text-[13px] leading-relaxed">
                     {m.res?.blocked && <div className="flex items-center gap-1.5 text-[#9A4634] font-medium mb-1"><ShieldAlert size={14} />요청 차단</div>}
-                    <div>{m.text}</div>
+                    <div className="whitespace-pre-wrap">{m.text}</div>
                     {m.res?.draft && <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-ivory-200 p-3 font-sans text-[12.5px]">{m.res.draft}</pre>}
                     {m.res?.table && m.res.table.rows.length > 0 && (
                       <div className="mt-3 max-h-72 overflow-auto rounded-lg border border-ivory-300">
@@ -74,7 +75,7 @@ export default function AIAssistant() {
           <div className="font-semibold text-navy text-[13px] mb-2">예시 질문</div>
           <ul className="space-y-1.5">{sugg?.map((s) => <li key={s}><button className="text-left text-[12.5px] text-charcoal hover:text-navy hover:bg-ivory-200 rounded-md px-2 py-1.5 w-full" onClick={() => submit(s)}>{s}</button></li>)}</ul>
           <div className="mt-4 rounded-lg bg-ivory-200 p-3 text-[11.5px] text-charcoal-400 leading-relaxed">
-            · 주민번호·비밀번호·결제수단 등 민감정보 조회는 차단됩니다.<br />· 답변에는 데이터 기간과 근거가 표시됩니다.<br />· LLM 연동 시 생성 SQL 은 읽기 전용 검증을 통과해야 실행됩니다.
+            · 주민번호·비밀번호·결제수단 등 민감정보 조회는 차단됩니다.<br />· 답변에는 데이터 기간과 근거가 표시됩니다.<br />· 승인된 집계만 AI로 전달하며 AI가 생성한 SQL은 실행하지 않습니다.<br />· 고객 이름·연락처 등 개인정보를 질문에 입력하지 마세요.<br />· 개별 고객 명단은 기존 고객관리 메뉴에서 조회하세요.
           </div>
         </div>
       </div>

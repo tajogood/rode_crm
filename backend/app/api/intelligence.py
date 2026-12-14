@@ -1,4 +1,6 @@
 """경영분석 · AI Assistant."""
+import httpx
+import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -9,7 +11,8 @@ from app.core.db import get_db
 from app.core.deps import audit, has_perm, require
 from app.models import User
 from app.core.security import mask_name
-from app.services import ai
+from app.services import ai, assistant_context, customer_context
+from app.core.config import get_settings
 
 router = APIRouter(prefix="/api", tags=["intelligence"])
 
@@ -76,12 +79,46 @@ class AskIn(BaseModel):
 def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depends(get_db)):
     if not body.question.strip():
         raise HTTPException(400, "질문을 입력하세요.")
-    try:
-        result = ai.answer(db, body.question)
-    except ai.AIRequestBlocked as e:
-        audit(db, user, "ai_blocked", "ai", None, {"q": body.question[:100]})
+    question=body.question.strip()
+    if len(question)>1500:
+        raise HTTPException(400,"질문은 1500자 이하로 입력하세요.")
+    if any(t in question.lower() for t in ai.BLOCKED_TERMS) or any(t in question for t in ai.WRITE_TERMS) or re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",question):
+        return {"blocked":True,"answer":"민감정보·연락처 조회 및 데이터 변경/발송 요청은 허용되지 않습니다."}
+    settings=get_settings()
+    if customer_context.enabled(settings):
+        provider,model,_=customer_context.provider_config(settings)
+        permissions=set(user.role.permissions or [])
+        try:
+            data=assistant_context.build(db,question,permissions,settings.demo_mode)
+        except ValueError as e:
+            raise HTTPException(400,str(e))
+        try:
+            response=customer_context.generate(settings,assistant_context.prompt(question,data))
+        except customer_context.AIResponseError as e:
+            raise HTTPException(502,str(e))
+        except httpx.TimeoutException:
+            raise HTTPException(504,"AI 응답 시간 초과 (90초)")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code==429:
+                raise HTTPException(429,"AI API 호출 한도 초과")
+            raise HTTPException(502,f"AI 제공자 오류 (HTTP {e.response.status_code})")
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError):
+            raise HTTPException(502,"AI API 연결 또는 응답 처리 오류")
+        audit(db,user,"ai_query","ai",None,{"provider":provider,"model":model})
         db.commit()
-        return {"blocked": True, "answer": str(e)}
+        p=data["period"]
+        return {"answer":response,"provider":provider,"model":model,
+                "mode":provider+" · 실제 CRM 집계 기반",
+                "period":p["start"]+" ~ "+p["end_exclusive"]+" (종료일 미포함)",
+                "basis":"권한별 CRM 집계 · "+("가상 데이터" if settings.demo_mode else "수집 데이터"),
+                "links":[{"label":"경영 브리핑","href":"/briefing"}] if "dashboard.view" in permissions else []}
+    # Existing local functions remain for unconfigured demo; respect permissions even without LLM.
+    if not all(has_perm(user,p) for p in ("customers.view","reservations.view","analytics.view","social.view","inbox.view","performances.view")):
+        return {"answer":"AI API 미설정입니다. 기존 데이터 조회 메뉴를 이용하세요.","mode":"미연동"}
+    try:
+        result = ai.answer(db, question)
+    except ai.AIRequestBlocked as e:
+        return {"blocked":True,"answer":str(e)}
     if not has_perm(user, "pii.view") and result.get("table"):
         table = result["table"]
         for col in ("고객명", "이름"):
@@ -99,4 +136,11 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
 
 @router.get("/ai/suggestions")
 def suggestions(user: User = Depends(require("ai.use"))):
-    return ai.SUGGESTIONS
+    return assistant_context.SUGGESTIONS
+
+
+@router.get("/ai/status")
+def ai_status(user: User = Depends(require("ai.use"))):
+    settings=get_settings()
+    provider,model,_=customer_context.provider_config(settings)
+    return {"available":customer_context.enabled(settings),"provider":provider,"model":model,"demo_mode":settings.demo_mode}

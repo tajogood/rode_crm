@@ -1,3 +1,4 @@
+import Briefing from "./pages/Briefing";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import { Loading } from "./components/ui";
@@ -35,6 +36,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route element={<Protected />}>
         <Route index element={<Dashboard />} />
+        <Route path="briefing" element={<Briefing />} />
         <Route path="customers" element={<Customers />} />
         <Route path="customers/duplicates" element={<Duplicates />} />
         <Route path="customers/:id" element={<CustomerDetail />} />

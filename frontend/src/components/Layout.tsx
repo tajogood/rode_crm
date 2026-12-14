@@ -12,7 +12,7 @@ import { cx } from "./ui";
 
 type Item = { to: string; label: string; icon: ReactNode; perm?: string };
 const NAV: { group: string; items: Item[] }[] = [
-  { group: "Overview", items: [{ to: "/", label: "경영 대시보드", icon: <LayoutDashboard size={15} />, perm: "dashboard.view" }] },
+  { group: "Overview", items: [{ to: "/", label: "경영 대시보드", icon: <LayoutDashboard size={15} />, perm: "dashboard.view" }, { to: "/briefing", label: "일일 경영 브리핑", icon: <FileText size={15} />, perm: "dashboard.view" }] },
   { group: "Customer", items: [
     { to: "/customers", label: "통합 고객관리", icon: <Users size={15} />, perm: "customers.view" },
     { to: "/segments", label: "고객 세그먼트", icon: <PieChart size={15} />, perm: "customers.view" },
@@ -42,7 +42,7 @@ const NAV: { group: string; items: Item[] }[] = [
 ];
 
 const CRUMB: Record<string, string> = {
-  "": "경영 대시보드", customers: "통합 고객관리", segments: "고객 세그먼트", inbox: "통합 상담관리",
+  "": "경영 대시보드", briefing: "일일 경영 브리핑", customers: "통합 고객관리", segments: "고객 세그먼트", inbox: "통합 상담관리",
   reservations: "예약 및 시설 현황", performances: "공연관리", tasks: "업무관리", social: "SNS 통합관리",
   contents: "콘텐츠 관리", campaigns: "마케팅 캠페인", analytics: "경영분석", ai: "AI Assistant",
   integrations: "데이터 연동센터", imports: "데이터 업로드", admin: "관리",
