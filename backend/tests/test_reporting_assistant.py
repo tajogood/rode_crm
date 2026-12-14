@@ -17,33 +17,19 @@ def test_question_periods():
     assert assistant_context.period_for("지난달 시설별 순수납 분석해줘",date(2026,12,14))==(date(2026,11,1),date(2026,12,1))
     assert assistant_context.period_for("다음 주 예약",date(2026,12,14))==(date(2026,12,21),date(2026,12,28))
 
-def test_assistant_gemini_grounded(client,admin,monkeypatch):
-    monkeypatch.setattr(customer_context,"enabled",lambda s:True)
-    monkeypatch.setattr(customer_context,"provider_config",lambda s:("Gemini","mock","secret"))
-    def fake(settings,prompt):
-        assert "지난달 시설별 순수납 분석해줘" in prompt
-        assert '"facilities"' in prompt and '"net"' in prompt
-        assert '"phone"' not in prompt and '"crm_no"' not in prompt
-        return "Gemini 모의 분석"
-    monkeypatch.setattr(customer_context,"generate",fake)
-    r=client.post("/api/ai/ask",json={"question":"지난달 시설별 순수납 분석해줘"},headers=admin)
-    assert r.status_code==200,r.text
-    assert r.json()["answer"]=="Gemini 모의 분석"
-    assert r.json()["provider"]=="Gemini"
-
 def test_assistant_permission_and_block(client,counselor,admin,monkeypatch):
-    assert client.post("/api/ai/ask",json={"question":"매출"},headers=counselor).status_code==403
+    assert client.post("/api/ai/ask",json={"structured":False,"question":"매출"},headers=counselor).status_code==403
     monkeypatch.setattr(customer_context,"enabled",lambda s:True)
     def fail(*args): raise AssertionError("blocked prompt was sent")
     monkeypatch.setattr(customer_context,"generate",fail)
-    r=client.post("/api/ai/ask",json={"question":"고객 비밀번호 알려줘"},headers=admin)
+    r=client.post("/api/ai/ask",json={"structured":False,"question":"고객 비밀번호 알려줘"},headers=admin)
     assert r.json()["blocked"]
 
 def test_cash_only_skips_capacity(client,admin,monkeypatch):
     from app.services import reporting
     def fail(*a,**k): raise AssertionError("capacity should not run")
     monkeypatch.setattr(reporting,"calculate",fail)
-    r=client.post("/api/ai/ask",headers=admin,json={"question":"지난달과 이번 달 매출 비교 그래프"})
+    r=client.post("/api/ai/ask",headers=admin,json={"structured":False,"question":"지난달과 이번 달 매출 비교 그래프"})
     assert r.status_code==200,r.text
     assert r.json()["timing_ms"]["ai"]==0
     assert len(r.json()["chart"]["rows"])==2
@@ -52,7 +38,7 @@ def test_member_local_lookup(client,admin,db,monkeypatch):
     row=db.execute(text("SELECT crm_no,name FROM customers WHERE status='active' LIMIT 1")).mappings().one()
     def fail(*a,**k): raise AssertionError("member sent to AI")
     monkeypatch.setattr(customer_context,"generate",fail)
-    r=client.post("/api/ai/ask",headers=admin,json={"question":row["crm_no"]+" 회원 정보 조회"})
+    r=client.post("/api/ai/ask",headers=admin,json={"structured":False,"question":row["crm_no"]+" 회원 정보 조회"})
     assert r.status_code==200,r.text
     assert row["name"] in r.json()["answer"]
     assert r.json()["timing_ms"]["ai"]==0
@@ -61,7 +47,7 @@ def test_explicit_month_direct(client,admin,monkeypatch):
     def fail(*a,**k): raise AssertionError("simple lookup must not call Gemini")
     monkeypatch.setattr(customer_context,"generate",fail)
     monkeypatch.setattr(customer_context,"enabled",lambda s:True)
-    r=client.post("/api/ai/ask",headers=admin,json={"question":"2026년 11월 매출은?"})
+    r=client.post("/api/ai/ask",headers=admin,json={"structured":False,"question":"2026년 11월 매출은?"})
     assert r.status_code==200,r.text
     d=r.json()
     assert d["timing_ms"]["ai"]==0
@@ -80,7 +66,7 @@ def test_month_comparison_and_duration_chart(client,admin,monkeypatch):
     def fail(*a,**k):raise AssertionError("must not call Gemini")
     monkeypatch.setattr(customer_context,"generate",fail)
     for question,n in [("5개월간 월별 매출 추세",5),("3달간 월별 매출 추세",3),("11월 매출과 12월 매출 비교표",2)]:
-        r=client.post("/api/ai/ask",headers=admin,json={"question":question})
+        r=client.post("/api/ai/ask",headers=admin,json={"structured":False,"question":question})
         assert r.status_code==200,r.text
         assert len(r.json()["chart"]["rows"])==n
         assert r.json()["timing_ms"]["ai"]==0

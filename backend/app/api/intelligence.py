@@ -77,7 +77,7 @@ class AskIn(BaseModel):
     question: str
     previous_question: str | None = None
     previous_plan: analytics_plan.Plan | None = None
-    structured: bool = False
+    structured: bool = True
 
 
 @router.post("/ai/ask")
@@ -94,31 +94,40 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
     if result is not None:
         audit(db,user,"ai_member_lookup","customer",None)
         db.commit()
-        return {**result,"timing_ms":{"db":round((perf_counter()-started)*1000),"ai":0}}
+        return {**result,"route":"member_local","timing_ms":{"db":round((perf_counter()-started)*1000),"ai":0}}
     graph=any(w in question for w in ("그래프","차트"))
-    if graph and not assistant_context.topics(question) and body.previous_question:
+    if not body.structured and graph and not assistant_context.topics(question) and body.previous_question:
         previous=body.previous_question[:1500]
         if not any(t in previous.lower() for t in ai.BLOCKED_TERMS) and not re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",previous) and not member_lookup.lookup(db,user,previous):
             question=previous
     settings=get_settings()
-    if body.structured and customer_context.enabled(settings):
+    if body.structured:
+        if not customer_context.enabled(settings):
+            raise HTTPException(503,"AI 자연어 조회가 활성화되지 않았습니다. API 키·모델 설정 및 운영 데이터 전송 승인 여부를 확인하세요. 빠른 규칙 조회로 자동 전환하지 않습니다.")
+        provider,model,_=customer_context.provider_config(settings)
         permissions=set(effective_permissions(user))
         ai_start=perf_counter()
         try:
             previous=body.previous_plan
             if previous:analytics_plan.validate(previous,permissions)
             plan=analytics_plan.interpret(settings,question,permissions,previous.model_dump(mode="json") if previous else None)
-        except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError):
-            raise HTTPException(422,"AI 조회 조건을 생성하지 못했습니다. 질문을 구체적으로 입력하거나 빠른 조회 모드를 사용하세요.")
+        except httpx.TimeoutException:
+            raise HTTPException(504,"AI 질문 해석 시간 초과 (15초). DB 조회는 실행하지 않았습니다.")
+        except httpx.HTTPStatusError as e:
+            raise HTTPException(429 if e.response.status_code==429 else 502,f"AI 제공자 호출 오류 (HTTP {e.response.status_code}).")
+        except httpx.HTTPError:
+            raise HTTPException(502,"AI 제공자 연결 실패.")
+        except (ValueError,KeyError,TypeError,AttributeError):
+            raise HTTPException(422,"AI가 유효한 조회 조건을 생성하지 못했습니다. 자동 규칙 조회는 실행하지 않았습니다.")
         ai_ms=round((perf_counter()-ai_start)*1000)
         db_start=perf_counter()
         result=analytics_plan.execute(db,plan,permissions,settings.demo_mode)
         audit(db,user,"ai_query","ai",None,{"mode":"structured","dataset":plan.dataset,"ai_ms":ai_ms})
         db.commit()
-        return {**result,"timing_ms":{"ai":ai_ms,"db":round((perf_counter()-db_start)*1000)}}
-    if customer_context.enabled(settings) or graph or assistant_context.topics(question):
+        return {**result,"provider":provider,"model":model,"mode":provider+" 자연어 해석 → 검증된 SQL","timing_ms":{"ai":ai_ms,"db":round((perf_counter()-db_start)*1000)}}
+    if graph or assistant_context.topics(question):
         provider,model,_=customer_context.provider_config(settings)
-        permissions=set(user.role.permissions or [])
+        permissions=set(effective_permissions(user))
         try:
             data=assistant_context.build(db,question,permissions,settings.demo_mode)
         except ValueError as e:
@@ -135,33 +144,7 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
             db.commit()
             return {"answer":assistant_context.direct_answer(data)+("\n\n"+notice if notice else ""),"chart":chart,"basis":"CRM 원본 집계","mode":"CRM 직접 조회 (AI 미사용)","period":p["start"]+" ~ "+p["end_exclusive"]+" (종료일 미포함)","timing_ms":{"db":db_ms,"ai":round((perf_counter()-ai_start)*1000) if notice and ai_start else 0}}
         ai_start=None
-        if assistant_context.simple_query(question):
-            return local_response()
-        if not customer_context.enabled(settings):
-            return local_response("AI 미설정: 해석 대신 집계값을 표시합니다.")
-        ai_start=perf_counter()
-        try:
-            response=customer_context.generate(settings,assistant_context.prompt(question,data))
-        except customer_context.AIResponseError as e:
-            raise HTTPException(502,str(e))
-        except httpx.TimeoutException:
-            return local_response("AI 응답 시간 초과: 위 숫자는 CRM에서 직접 조회한 결과입니다.")
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code==429:
-                raise HTTPException(429,"AI API 호출 한도 초과")
-            raise HTTPException(502,f"AI 제공자 오류 (HTTP {e.response.status_code})")
-        except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError):
-            raise HTTPException(502,"AI API 연결 또는 응답 처리 오류")
-        ai_ms=round((perf_counter()-ai_start)*1000)
-        logging.getLogger("rode.ai").info("assistant db_ms=%s ai_ms=%s",db_ms,ai_ms)
-        audit(db,user,"ai_query","ai",None,{"provider":provider,"model":model,"db_ms":db_ms,"ai_ms":ai_ms})
-        db.commit()
-        p=data["period"]
-        return {"answer":response,"provider":provider,"model":model,"chart":chart,"timing_ms":{"db":db_ms,"ai":ai_ms},
-                "mode":provider+" · 실제 CRM 집계 기반",
-                "period":p["start"]+" ~ "+p["end_exclusive"]+" (종료일 미포함)",
-                "basis":"권한별 CRM 집계 · "+("가상 데이터" if settings.demo_mode else "수집 데이터"),
-                "links":[{"label":"경영 브리핑","href":"/briefing"}] if "dashboard.view" in permissions else []}
+        return local_response("빠른 규칙 조회 모드: AI는 호출하지 않습니다.")
     # Existing local functions remain for unconfigured demo; respect permissions even without LLM.
     if not all(has_perm(user,p) for p in ("customers.view","reservations.view","analytics.view","social.view","inbox.view","performances.view")):
         return {"answer":"AI API 미설정입니다. 기존 데이터 조회 메뉴를 이용하세요.","mode":"미연동"}

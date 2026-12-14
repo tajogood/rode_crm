@@ -20,6 +20,8 @@ def lookup(db,user,question):
     stmt=stmt.where(Customer.crm_no==m[0].upper()) if m else stmt.where(Customer.name==name)
     rows=db.execute(stmt.order_by(Customer.id).limit(21)).mappings().all()
     if not rows:
+        if not m and not re.search(r"(?:회원|고객)\s+[가-힣]{2,5}\s*(?:정보|상세|이력|조회)|[가-힣]{2,5}님",question):
+            return None
         return {"answer":"일치하는 활성 회원이 없습니다. 정확한 이름 또는 고객번호를 입력하세요.","mode":"CRM 직접 조회"}
     links=[{"label":f"{r['name']} ({r['crm_no']})","href":f"/customers/{r['id']}"} for r in rows[:20]]
     if len(rows)>1:

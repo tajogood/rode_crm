@@ -17,17 +17,17 @@ export default function AIAssistant() {
   const { data: sugg } = useQuery({ queryKey: ["ai-sugg"], queryFn: () => api.get<string[]>("/ai/suggestions") });
   const { data: status } = useQuery({queryKey:["ai-status"],queryFn:()=>api.get("/ai/status")});
   const ask = useMutation({
-    mutationFn: (question: string) => api.post("/ai/ask", { question, structured, previous_plan: [...msgs].reverse().find(m=>m.res?.plan)?.res.plan, previous_question: [...msgs].reverse().find(m=>m.role==="user")?.text }),
+    mutationFn: (request: {question:string; structured:boolean; previous_plan?:any; previous_question?:string}) => api.post("/ai/ask", request),
     onSuccess: (res) => setMsgs((m) => [...m, { role: "ai", text: res.answer, res }]),
     onError: (e) => setMsgs((m) => [...m, { role: "ai", text: (e as Error).message }]),
   });
-  const submit = (text: string) => { if (!text.trim() || ask.isPending) return; setMsgs((m) => [...m, { role: "user", text }]); setQ(""); ask.mutate(text); };
+  const submit = (text: string) => { if (!text.trim() || ask.isPending) return; setMsgs((m) => [...m, { role: "user", text }]); setQ(""); ask.mutate({question:text,structured,previous_plan:structured?[...msgs].reverse().find(m=>m.res?.plan)?.res.plan:undefined,previous_question:[...msgs].reverse().find(m=>m.role==="user")?.text}); };
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
 
   return (
     <div>
       <PageHeader en="AI Assistant" title="AI 경영·마케팅 비서" desc="AI가 질문을 조회 명세로 변환하고 CRM이 직접 SQL을 실행합니다. 고객에게 직접 연락하거나 데이터를 수정하지 않습니다."
-        actions={<Badge tone={status?.available?"forest":"amber"}>{status?.available?status.provider+" · "+status.model+" · 설정됨":"AI 미설정 · 기존 분석"}</Badge>} />
+        actions={<Badge tone={status?.available?"forest":"amber"}>{status?.available?status.provider+" · "+status.model+" · 설정됨":"AI 미활성 · 설정 확인"}</Badge>} />
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-4">
         <div className="card flex flex-col h-[calc(100vh-200px)] min-h-[520px]">
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -69,10 +69,10 @@ export default function AIAssistant() {
                 )}
               </div>
             ))}
-            {ask.isPending && <div className="text-[12.5px] text-charcoal-400">분석 중…</div>}
+            {ask.isPending && <div className="text-[12.5px] text-charcoal-400">{structured?"Gemini가 질문을 해석하고 있습니다…":"CRM에서 직접 조회 중…"}</div>}
             <div ref={end} />
           </div>
-          <div className="px-3 py-2 text-xs flex gap-3"><label><input type="radio" checked={structured} onChange={()=>setStructured(true)}/> AI 자연어 조회</label><label><input type="radio" checked={!structured} onChange={()=>setStructured(false)}/> 빠른 규칙 조회</label></div>
+          <div className="px-3 py-2 text-xs flex flex-wrap gap-3 items-center"><span className="font-semibold">조회 모드</span><label><input disabled={ask.isPending} type="radio" checked={structured} onChange={()=>setStructured(true)}/> AI 자연어 조회</label><label><input disabled={ask.isPending} type="radio" checked={!structured} onChange={()=>setStructured(false)}/> 빠른 규칙 조회</label><span className="text-charcoal-400">{structured?"일반 질문은 반드시 AI 해석을 거칩니다. 회원 정보 조회는 내부 처리.":"AI 미사용"}</span></div>
           <form className="border-t border-ivory-300 p-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); submit(q); }}>
             <input className="input flex-1 h-10" placeholder="예: 지난달 시설별 매출을 비교해줘" value={q} onChange={(e) => setQ(e.target.value)} />
             <button className="btn-primary h-10 px-4" disabled={ask.isPending}><Send size={15} /></button>
@@ -82,7 +82,7 @@ export default function AIAssistant() {
           <div className="font-semibold text-navy text-[13px] mb-2">예시 질문</div>
           <ul className="space-y-1.5">{sugg?.map((s) => <li key={s}><button className="text-left text-[12.5px] text-charcoal hover:text-navy hover:bg-ivory-200 rounded-md px-2 py-1.5 w-full" onClick={() => submit(s)}>{s}</button></li>)}</ul>
           <div className="mt-4 rounded-lg bg-ivory-200 p-3 text-[11.5px] text-charcoal-400 leading-relaxed">
-            · 주민번호·비밀번호·결제수단 등 민감정보 조회는 차단됩니다.<br />· 답변에는 데이터 기간과 근거가 표시됩니다.<br />· 승인된 집계만 AI로 전달하며 AI가 생성한 SQL은 실행하지 않습니다.<br />· 고객 이름·연락처 등 개인정보를 질문에 입력하지 마세요.<br />· 회원 이름 또는 고객번호로 직접 조회할 수 있습니다. 개별 회원 정보는 외부 AI에 전달하지 않습니다.
+            · 주민번호·비밀번호·결제수단 등 민감정보 조회는 차단됩니다.<br />· 답변에는 데이터 기간과 근거가 표시됩니다.<br />· 자연어 조회 시 질문과 데이터 사전만 AI로 전달하며 AI가 생성한 SQL은 실행하지 않습니다.<br />· 고객 이름·연락처 등 개인정보를 질문에 입력하지 마세요.<br />· 회원 이름 또는 고객번호로 직접 조회할 수 있습니다. 개별 회원 정보는 외부 AI에 전달하지 않습니다.
           </div>
         </div>
       </div>
