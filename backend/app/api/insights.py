@@ -30,22 +30,31 @@ def recommendation_context(cid: int, user: User = Depends(require("customers.vie
     context = context_for(cid, user, db)
     audit(db, user, "prepare_ai_context", "customer", cid)
     db.commit()
+    settings = get_settings()
+    provider, model, _ = customer_context.provider_config(settings)
     return {"context": context, "prompt": customer_context.build_prompt(context),
-            "gpt_available": customer_context.enabled(get_settings())}
+            "ai_available": customer_context.enabled(settings), "provider": provider, "model": model}
 
 @router.post("/customers/{cid}/recommendation")
 def recommendation(cid: int, user: User = Depends(require("customers.view")), db: Session = Depends(get_db)):
     settings = get_settings()
+    if not has_perm(user, "ai.use"):
+        raise HTTPException(403, "AI 분석 권한이 없습니다.")
     if not customer_context.enabled(settings):
-        raise HTTPException(409, "GPT API 미설정 또는 운영 데이터 전송 미승인")
+        raise HTTPException(409, "AI API 미설정 또는 운영 데이터 전송 미승인")
     context = context_for(cid, user, db)
     try:
         answer = customer_context.recommend(settings, context)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 429:
+            raise HTTPException(429, "AI API 호출 한도 초과. 할당량 및 결제 설정을 확인하세요.")
+        raise HTTPException(502, "AI 추천 호출 실패. API 키, 모델 및 권한을 확인하세요.")
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(502, "GPT 추천 호출 실패. 모델·API 설정 및 연결을 확인하세요.")
-    audit(db, user, "gpt_recommendation", "customer", cid)
+        raise HTTPException(502, "AI 추천 호출 실패. 모델·API 설정 및 연결을 확인하세요.")
+    provider, model, _ = customer_context.provider_config(settings)
+    audit(db, user, "ai_recommendation", "customer", cid, {"provider": provider, "model": model})
     db.commit()
-    return {"answer":answer,"model":settings.llm_model,"demo_mode":settings.demo_mode}
+    return {"answer":answer,"provider":provider,"model":model,"demo_mode":settings.demo_mode}
 
 @router.get("/facility-insights")
 def capacity(start: date, end: date, category: str | None = None, facility_id: int | None = None,

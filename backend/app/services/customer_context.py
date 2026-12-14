@@ -104,21 +104,52 @@ def prepare(db, customer, demo_mode):
                         "5명 미만 집계 비공개; 실제 가격, 재고, 비용, SNS 귀속 매출 미확인"],
     }
 
+def provider_config(settings):
+    if settings.llm_provider == "gemini":
+        key = getattr(settings, "gemini_api_key", "").strip()
+        model = getattr(settings, "gemini_model", "").strip()
+        # A Google Cloud project ID is not an API credential.
+        if key.startswith("gen-lang-client-"):
+            key = ""
+        import re
+        if not re.fullmatch(r"gemini-[a-zA-Z0-9._-]+", model):
+            model = ""
+        return "Gemini", model, key
+    if settings.llm_provider == "openai":
+        return "GPT", settings.llm_model, settings.llm_api_key
+    return "AI", "", ""
+
 def enabled(settings):
-    return bool(settings.llm_provider == "openai" and settings.llm_api_key
-                and settings.llm_model and (settings.demo_mode or settings.llm_allow_customer_data))
+    _, model, key = provider_config(settings)
+    return bool(model and key and (settings.demo_mode or settings.llm_allow_customer_data))
 
 def recommend(settings, context):
     if not enabled(settings):
-        raise ValueError("GPT API 미설정 또는 운영 데이터 전송 미승인")
-    # Rebuild from current data on request; no arbitrary user-supplied prompt or SQL.
-    with httpx.Client(timeout=45.0) as client:
-        res = client.post("https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": "Bearer " + settings.llm_api_key},
-            json={"model": settings.llm_model, "store": False,
-                  "messages": [{"role": "user", "content": build_prompt(context)}]})
-        res.raise_for_status()
-        answer = res.json()["choices"][0]["message"]["content"]
+        raise ValueError("AI API 미설정 또는 운영 데이터 전송 미승인")
+    provider, model, key = provider_config(settings)
+    prompt = build_prompt(context)
+    with httpx.Client(timeout=60.0) as client:
+        if provider == "Gemini":
+            res = client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": key},
+                json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                      "generationConfig": {"maxOutputTokens": 4096}})
+            res.raise_for_status()
+            candidates = res.json().get("candidates") or []
+            candidate = candidates[0] if candidates else {}
+            if candidate.get("finishReason") not in (None, "STOP"):
+                raise ValueError("Gemini 응답이 완료되지 않았습니다.")
+            parts = candidate.get("content", {}).get("parts", [])
+            answer = "\n".join(p["text"] for p in parts
+                               if isinstance(p.get("text"), str) and not p.get("thought"))
+        else:
+            res = client.post("https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": "Bearer " + key},
+                json={"model": model, "store": False,
+                      "messages": [{"role": "user", "content": prompt}]})
+            res.raise_for_status()
+            answer = res.json()["choices"][0]["message"]["content"]
     if not isinstance(answer, str) or not answer.strip():
-        raise ValueError("GPT 응답이 비어 있습니다.")
+        raise ValueError("AI 응답이 비어 있습니다.")
     return answer

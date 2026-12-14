@@ -74,3 +74,26 @@ def test_gpt_provider_mock(monkeypatch):
     real_client=httpx.Client
     monkeypatch.setattr(customer_context.httpx,"Client",lambda **kw:real_client(transport=httpx.MockTransport(handle),**kw))
     assert customer_context.recommend(settings,{"schema_version":1})=="검토용 추천"
+
+
+def test_gemini_provider_mock(monkeypatch):
+    from types import SimpleNamespace
+    import httpx
+    import json
+    from app.services import customer_context
+    settings = SimpleNamespace(llm_provider="gemini", gemini_api_key="gen-lang-client-example",
+                               gemini_model="gemini-3.8-flash", demo_mode=True, llm_allow_customer_data=False)
+    assert not customer_context.enabled(settings)
+    settings.gemini_api_key = "mock-api-key"
+    assert customer_context.enabled(settings)
+    def handle(req):
+        assert str(req.url) == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+        assert req.headers["x-goog-api-key"] == "mock-api-key"
+        assert '"schema_version": 1' in json.loads(req.content)["contents"][0]["parts"][0]["text"]
+        return httpx.Response(200, json={"candidates":[{"finishReason":"STOP","content":{"parts":[
+            {"thought":True,"text":"internal"},{"text":"검토용 Gemini 추천"}]}}]})
+    real_client = httpx.Client
+    monkeypatch.setattr(customer_context.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handle), **kw))
+    assert customer_context.recommend(settings, {"schema_version":1}) == "검토용 Gemini 추천"
+    settings.demo_mode = False
+    assert not customer_context.enabled(settings)

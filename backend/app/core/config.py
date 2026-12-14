@@ -35,9 +35,11 @@ class Settings(BaseSettings):
     ga4_property_id: str = ""
 
     # AI (LLM) — 기본은 규칙 기반 분석만 사용
-    llm_provider: str = "none"  # none | anthropic | openai
+    llm_provider: str = "none"  # none | gemini | openai
     llm_api_key: str = ""
     llm_model: str = "gpt-4.1-mini"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"
     llm_allow_customer_data: bool = False
 
     # 시드 데이터 규모
