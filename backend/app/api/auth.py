@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.deps import audit, get_current_user
+from app.core.deps import audit, get_current_user, effective_permissions
 from app.core.security import create_access_token, verify_password
 from app.models import Facility, LookupValue, Notification, Tag, User
 
@@ -21,7 +21,7 @@ class LoginIn(BaseModel):
 
 def user_out(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "role": u.role_code, "role_name": u.role.name,
-            "permissions": u.role.permissions, "mfa_enabled": u.mfa_enabled}
+            "permissions": effective_permissions(u), "mfa_enabled": u.mfa_enabled}
 
 
 @router.post("/auth/login")

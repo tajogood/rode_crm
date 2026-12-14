@@ -35,35 +35,37 @@ ALL_PERMISSIONS = [
     "admin.audit",
 ]
 
+MANAGEMENT_PERMISSIONS = frozenset({"dashboard.view", "analytics.view", "ai.use"})
+
 ROLE_DEFINITIONS: dict[str, tuple[str, list[str]]] = {
     "admin": ("시스템 관리자", ALL_PERMISSIONS),
     "executive": (
         "경영진",
         [
-            "dashboard.view", "customers.view", "inbox.view", "reservations.view", "performances.view",
-            "social.view", "campaigns.view", "campaigns.approve", "analytics.view", "ai.use", "tasks.view",
+            "customers.view", "inbox.view", "reservations.view", "performances.view",
+            "social.view", "campaigns.view", "campaigns.approve", "tasks.view",
             "integrations.view",
         ],
     ),
     "ops_manager": (
         "운영 관리자",
         [
-            "dashboard.view", "customers.view", "customers.edit", "customers.merge", "customers.export",
+            "customers.view", "customers.edit", "customers.merge", "customers.export",
             "pii.view", "inbox.view", "inbox.edit", "reservations.view", "performances.view", "social.view",
-            "campaigns.view", "analytics.view", "ai.use", "tasks.view", "integrations.view", "imports.manage",
+            "campaigns.view", "tasks.view", "integrations.view", "imports.manage",
         ],
     ),
     "marketing": (
         "마케팅 담당자",
         [
-            "dashboard.view", "customers.view", "performances.view", "social.view", "campaigns.view",
-            "campaigns.edit", "analytics.view", "ai.use", "tasks.view", "integrations.view",
+            "customers.view", "performances.view", "social.view", "campaigns.view",
+            "campaigns.edit", "tasks.view", "integrations.view",
         ],
     ),
     "counselor": (
         "상담 담당자",
         [
-            "dashboard.view", "customers.view", "customers.edit", "pii.view", "inbox.view", "inbox.edit",
+            "customers.view", "customers.edit", "pii.view", "inbox.view", "inbox.edit",
             "reservations.view", "performances.view", "tasks.view",
         ],
     ),

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.deps import require, audit
+from app.core.security import MANAGEMENT_PERMISSIONS
 from app.models import AuditLog, Role, User
 from app.services.task_workflow import effective_department
 
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 @router.get("/users")
 def users(user: User = Depends(require("admin.users")), db: Session = Depends(get_db)):
-    roles = {r.code: {"name": r.name, "permissions": r.permissions} for r in db.scalars(select(Role))}
+    roles = {r.code: {"name": r.name, "permissions": [p for p in r.permissions if p not in MANAGEMENT_PERMISSIONS or r.code == "admin"]} for r in db.scalars(select(Role))}
     return {
         "users": [{"id": u.id, "email": u.email, "name": u.name, "role": u.role_code, "role_name": u.role.name,
                    "department": effective_department(u), "is_active": u.is_active, "mfa_enabled": u.mfa_enabled, "last_login_at": u.last_login_at}

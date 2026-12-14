@@ -30,13 +30,18 @@ function Protected() {
   return <Layout />;
 }
 
+function ManagementOnly({ children }: { children: JSX.Element }) {
+  const { me, can } = useAuth();
+  return me?.role === "admin" && can("dashboard.view") ? children : <Navigate to="/tasks" replace />;
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<Protected />}>
-        <Route index element={<Dashboard />} />
-        <Route path="briefing" element={<Briefing />} />
+        <Route index element={<ManagementOnly><Dashboard /></ManagementOnly>} />
+        <Route path="briefing" element={<ManagementOnly><Briefing /></ManagementOnly>} />
         <Route path="customers" element={<Customers />} />
         <Route path="customers/duplicates" element={<Duplicates />} />
         <Route path="customers/:id" element={<CustomerDetail />} />
@@ -49,8 +54,8 @@ export default function App() {
         <Route path="social" element={<Social />} />
         <Route path="contents" element={<Contents />} />
         <Route path="campaigns" element={<Campaigns />} />
-        <Route path="analytics" element={<Analytics />} />
-        <Route path="ai" element={<AIAssistant />} />
+        <Route path="analytics" element={<ManagementOnly><Analytics /></ManagementOnly>} />
+        <Route path="ai" element={<ManagementOnly><AIAssistant /></ManagementOnly>} />
         <Route path="integrations" element={<Integrations />} />
         <Route path="imports" element={<DataUpload />} />
         <Route path="admin/users" element={<UsersPage />} />

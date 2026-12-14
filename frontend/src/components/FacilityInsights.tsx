@@ -38,7 +38,7 @@ export default function FacilityInsights({ filters }: { filters: Record<string, 
         <p className="text-[11px] text-charcoal-400 mt-2">0%는 운영 가능하지만 예약 없음, —는 운영시간 없음 또는 산출 불가. 중복·휴관 시간은 제외.</p>
       </Card>
     </div>
-    <Card title="시설별 순수납 비교 (결제 − 환불)">
+    {d.financial_visible && <><Card title="시설별 순수납 비교 (결제 − 환불)">
       <div style={{height:Math.max(220,d.facilities.length*26)}}><ResponsiveContainer>
         <BarChart data={d.facilities.filter((f:any)=>f.net!=null)} layout="vertical" margin={{left:12,right:22}}>
           <CartesianGrid strokeDasharray="3 3" horizontal={false}/><XAxis type="number" tickFormatter={v=>Math.round(v/10000)+"만"}/>
@@ -56,6 +56,6 @@ export default function FacilityInsights({ filters }: { filters: Record<string, 
           <td className="td text-right">{money(f.net_per_available_hour)}</td></tr>)}</tbody>
       </table></div>
       <p className="text-[11px] text-charcoal-400 mt-2">수납 자료가 없으면 —로 표시. 운영비·인건비 등 원가 미연동으로 이익률은 산출하지 않습니다.</p>
-    </Card>
+    </Card></>}
   </div>;
 }

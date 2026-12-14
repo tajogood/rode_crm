@@ -64,13 +64,13 @@ export default function Layout() {
     <div className="min-h-screen flex">
       <aside className={cx("fixed z-40 inset-y-0 left-0 w-[232px] bg-navy text-ivory flex flex-col transition-transform lg:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full")}>
-        <Link to="/" className="px-6 pt-6 pb-5 block">
+        <Link to={me?.role === "admin" ? "/" : "/tasks"} className="px-6 pt-6 pb-5 block">
           <div className="font-serif text-[28px] leading-none text-gold-300 tracking-wide">RODE</div>
           <div className="text-[9.5px] tracking-[0.32em] text-ivory/70 mt-1.5">ARTS CENTER CRM</div>
         </Link>
         <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="주 메뉴">
           {NAV.map((g) => {
-            const items = g.items.filter((i) => !i.perm || can(i.perm));
+            const items = g.items.filter((i) => (!i.perm || can(i.perm)) && (!["dashboard.view","analytics.view","ai.use"].includes(i.perm || "") || me?.role === "admin"));
             if (!items.length) return null;
             return (
               <div key={g.group} className="mb-3">

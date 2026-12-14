@@ -93,6 +93,7 @@ def capacity(start: date, end: date, category: str | None = None, facility_id: i
     closures = rows("""SELECT c.facility_id,c.start_at,c.end_at FROM facility_closures c JOIN facilities f ON f.id=c.facility_id
                        WHERE c.start_at<:e AND c.end_at>:s AND """+filters)
     # Cash receipts and refunds are counted separately by their own timestamps.
+    financial_visible = has_perm(user, "analytics.view")
     cash = rows("""SELECT facility_id,SUM(paid) paid,SUM(refunded) refunded FROM (
                    SELECT r.facility_id,p.amount paid,0 refunded FROM payments p
                    JOIN reservations r ON r.id=p.reservation_id JOIN facilities f ON f.id=r.facility_id
@@ -100,8 +101,8 @@ def capacity(start: date, end: date, category: str | None = None, facility_id: i
                    UNION ALL SELECT r.facility_id,0 paid,rf.amount refunded FROM refunds rf
                    JOIN payments p ON p.id=rf.payment_id JOIN reservations r ON r.id=p.reservation_id
                    JOIN facilities f ON f.id=r.facility_id WHERE rf.refunded_at>=:s AND rf.refunded_at<:e AND """+filters+
-                   ") transactions GROUP BY facility_id")
+                   ") transactions GROUP BY facility_id") if financial_visible else []
     receipts = {r["facility_id"]:{"paid":int(r["paid"]),"refunded":int(r["refunded"])} for r in cash}
     return {**facility_insights.calculate(facilities,bookings,closures,receipts,s,e),
-            "start":start,"end":end,"demo_mode":get_settings().demo_mode,
-            "notice":"수집된 확정·완료 예약 기준 점유율(실제 출입 아님). 운영시간·휴관 반영. 숙박은 객실 데이터 확보 전 제외. 순수납은 결제일·환불일 기준이며 회계 매출/이익이 아님."}
+            "start":start,"end":end,"demo_mode":get_settings().demo_mode,"financial_visible":financial_visible,
+            "notice":"수집된 확정·완료 예약 기준 점유율(실제 출입 아님). 운영시간·휴관 반영. 숙박은 객실 데이터 확보 전 제외. "+(" 순수납은 결제일·환불일 기준이며 회계 매출/이익이 아님." if financial_visible else "")}
