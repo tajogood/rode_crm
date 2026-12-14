@@ -28,11 +28,11 @@ def user_out(u: User) -> dict:
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     u = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     if not u or not u.is_active or not verify_password(body.password, u.password_hash):
-        audit(db, None, "login_failed", "user", None, {"email": body.email[:3] + "***"}, request)
+        audit(db, None, "login_failed", "user", None, {"email": body.email[:3] + "***","user_agent":request.headers.get("user-agent","")[:250]}, request)
         db.commit()
         raise HTTPException(401, "이메일 또는 비밀번호가 올바르지 않습니다.")
     u.last_login_at = datetime.now(timezone.utc)
-    audit(db, u, "login", "user", u.id, None, request)
+    audit(db, u, "login", "user", u.id, {"user_agent":request.headers.get("user-agent","")[:250]}, request)
     db.commit()
     return {"access_token": create_access_token(u.id, u.role_code), "token_type": "bearer", "user": user_out(u),
             "mfa_notice": "관리자 MFA 는 운영 전환 시 TOTP 로 활성화됩니다 (데모에서는 생략)." if u.mfa_enabled else None}
@@ -75,3 +75,9 @@ def read_notification(nid: int, user: User = Depends(get_current_user), db: Sess
         n.read_at = datetime.now(timezone.utc)
         db.commit()
     return {"ok": True}
+
+@router.post("/auth/logout")
+def logout(request:Request,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
+    audit(db,user,"logout","user",user.id,{"user_agent":request.headers.get("user-agent","")[:250]},request)
+    db.commit()
+    return {"ok":True}

@@ -20,7 +20,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenStore.set(r.access_token);
     setMe(r.user);
   };
-  const logout = () => { tokenStore.clear(); setMe(null); location.href = "/login"; };
+  const logout = () => { void api.post("/auth/logout",{}).catch(()=>{}).finally(()=>{tokenStore.clear();setMe(null);location.href="/login";}); };
   const can = (p: string) => !!me?.permissions.includes(p);
   return <AuthCtx.Provider value={{ me, loading, login, logout, can }}>{children}</AuthCtx.Provider>;
 }

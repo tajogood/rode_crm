@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.security import decode_access_token, MANAGEMENT_PERMISSIONS
+from app.core.security import decode_access_token, MANAGEMENT_PERMISSIONS, ALL_PERMISSIONS
 from app.models import AuditLog, User
 
 bearer = HTTPBearer(auto_error=False)
@@ -30,7 +30,8 @@ def get_current_user(
 
 
 def effective_permissions(user: User) -> list[str]:
-    return [p for p in (user.role.permissions or []) if p not in MANAGEMENT_PERMISSIONS or user.role_code == "admin"]
+    if user.role_code == "admin": return list(ALL_PERMISSIONS)
+    return [p for p in (user.role.permissions or []) if p not in MANAGEMENT_PERMISSIONS and p not in ("admin.users","admin.audit")]
 
 
 def has_perm(user: User, perm: str) -> bool:
