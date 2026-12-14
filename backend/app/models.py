@@ -75,6 +75,7 @@ class User(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(60))
     password_hash: Mapped[str] = mapped_column(String(200))
     role_code: Mapped[str] = mapped_column(ForeignKey("roles.code"))
+    department: Mapped[str | None] = mapped_column(String(80))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -473,6 +474,10 @@ class TrackingLink(Base):
 # ---------------------------------------------------------------- 업무/알림/감사
 class Task(Base, TimestampMixin):
     __tablename__ = "tasks"
+    category: Mapped[str] = mapped_column(String(40), default="other", index=True, server_default="other")
+    department: Mapped[str | None] = mapped_column(String(80))
+    description: Mapped[str | None] = mapped_column(Text)
+    start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default="todo")  # todo, in_progress, done
