@@ -13,7 +13,7 @@ from app.core.db import get_db
 from app.core.deps import audit, has_perm, require, effective_permissions
 from app.models import User
 from app.core.security import mask_name
-from app.services import ai, assistant_context, customer_context, member_lookup, analytics_plan
+from app.services import ai, assistant_context, customer_context, member_lookup, analytics_plan, operational_lookup
 from app.core.config import get_settings
 
 router = APIRouter(prefix="/api", tags=["intelligence"])
@@ -90,6 +90,11 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
     if any(t in question.lower() for t in ai.BLOCKED_TERMS) or any(t in question for t in ai.WRITE_TERMS) or re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",question):
         return {"blocked":True,"answer":"민감정보·연락처 조회 및 데이터 변경/발송 요청은 허용되지 않습니다."}
     started=perf_counter()
+    result=operational_lookup.lookup(db,user,question)
+    if result is not None:
+        audit(db,user,"ai_operational_lookup","customer",None)
+        db.commit()
+        return {**result,"timing_ms":{"db":round((perf_counter()-started)*1000),"ai":0}}
     result=member_lookup.lookup(db,user,question)
     if result is not None:
         audit(db,user,"ai_member_lookup","customer",None)
@@ -114,7 +119,7 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
         except httpx.TimeoutException:
             raise HTTPException(504,"AI 질문 해석 시간 초과 (15초). DB 조회는 실행하지 않았습니다.")
         except httpx.HTTPStatusError as e:
-            raise HTTPException(429 if e.response.status_code==429 else 502,f"AI 제공자 호출 오류 (HTTP {e.response.status_code}).")
+            raise HTTPException(429 if e.response.status_code==429 else 502,("Gemini 서비스가 일시적으로 요청을 처리하지 못했습니다 (HTTP 503). 다시 시도하거나 빠른 조회를 직접 선택하세요. DB 조회는 실행하지 않았습니다." if e.response.status_code==503 else f"AI 제공자 호출 오류 (HTTP {e.response.status_code})."))
         except httpx.HTTPError:
             raise HTTPException(502,"AI 제공자 연결 실패.")
         except (ValueError,KeyError,TypeError,AttributeError):
@@ -125,6 +130,8 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
         audit(db,user,"ai_query","ai",None,{"mode":"structured","dataset":plan.dataset,"ai_ms":ai_ms})
         db.commit()
         return {**result,"provider":provider,"model":model,"mode":provider+" 자연어 해석 → 검증된 SQL","timing_ms":{"ai":ai_ms,"db":round((perf_counter()-db_start)*1000)}}
+    if not body.structured and not assistant_context.simple_query(question):
+        return {"answer":"빠른 조회에서 지원하지 않는 질문입니다. AI 자연어 조회를 선택하세요.","mode":"지원 범위 밖","route":"unsupported"}
     if graph or assistant_context.topics(question):
         provider,model,_=customer_context.provider_config(settings)
         permissions=set(effective_permissions(user))

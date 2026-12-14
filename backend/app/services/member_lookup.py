@@ -10,6 +10,7 @@ def lookup(db,user,question):
     name=None
     if not m:
         n=re.search(r"(?:회원|고객)\s*([가-힣]{2,5})(?=\s|님|$)",question)
+        if not n: n=re.search(r"^([가-힣]{2,5})\s*(?:회원|고객)\s*(?:정보|상세|이력|조회)(?:\s*.*)?$",question)
         if not n: n=re.search(r"([가-힣]{2,5}?)\s*(?:님|회원|고객)(?=\s|의|$)",question)
         if n: name=n[1].removesuffix("님")
         if name in {"정보","조회","관리","분석","현황","목록","유입","등급","전체","신규","기존","재방문","상담","예약","매출","검색","보여줘","알려줘","수가","수","데이터","이용","최근","이번","지난","별로"}: name=None
@@ -20,7 +21,7 @@ def lookup(db,user,question):
     stmt=stmt.where(Customer.crm_no==m[0].upper()) if m else stmt.where(Customer.name==name)
     rows=db.execute(stmt.order_by(Customer.id).limit(21)).mappings().all()
     if not rows:
-        if not m and not re.search(r"(?:회원|고객)\s+[가-힣]{2,5}\s*(?:정보|상세|이력|조회)|[가-힣]{2,5}님",question):
+        if not m and not re.search(r"^[가-힣]{2,5}\s*(?:회원|고객)\s*(?:정보|상세|이력|조회)|(?:회원|고객)\s+[가-힣]{2,5}\s*(?:정보|상세|이력|조회)|[가-힣]{2,5}님",question):
             return None
         return {"answer":"일치하는 활성 회원이 없습니다. 정확한 이름 또는 고객번호를 입력하세요.","mode":"CRM 직접 조회"}
     links=[{"label":f"{r['name']} ({r['crm_no']})","href":f"/customers/{r['id']}"} for r in rows[:20]]

@@ -29,6 +29,7 @@ class Plan(BaseModel):
     dimensions:list[str]=Field(max_length=2)
     start:date
     end_exclusive:date
+    months:list[str]=Field(default_factory=list,max_length=12)
     filters:list[Filter]=Field(default_factory=list,max_length=5)
     sort:Literal["time_asc","value_desc","value_asc"]="time_asc"
     limit:int=Field(default=100,ge=1,le=200)
@@ -41,12 +42,17 @@ def validate(plan,permissions):
     if len(set(plan.metrics))!=len(plan.metrics) or any(m not in spec["metrics"] for m in plan.metrics):raise ValueError("지원하지 않는 지표입니다.")
     if len(set(plan.dimensions))!=len(plan.dimensions) or any(d not in spec["dimensions"] for d in plan.dimensions):raise ValueError("지원하지 않는 그룹입니다.")
     if any(f.dimension not in spec["dimensions"] or f.dimension in ("month","day") for f in plan.filters):raise ValueError("지원하지 않는 필터입니다.")
+    if plan.months:
+        if "month" not in plan.dimensions or len(set(plan.months))!=len(plan.months):raise ValueError("월 비교 조건 오류")
+        for m in plan.months:
+            d=date.fromisoformat(m+"-01")
+            if not plan.start<=d<plan.end_exclusive:raise ValueError("월 비교 범위 오류")
     return spec
 
 def interpret(settings,question,permissions,previous=None):
     catalog={k:v for k,v in CATALOG.items() if v["permission"] in permissions}
     today=datetime.now(reporting.KST).date()
-    prompt="한국어 CRM 조회 요청을 JSON 객체 하나로 변환. SQL 또는 설명문 금지. 지원되지 않는 요청은 {\"unsupported\":true} 반환. 오늘 한국시간 "+str(today)+". 최근 N개월 월별은 당월 포함 N개 달력월, 당월은 오늘까지. 종료일 미포함. 비교는 해당 월 범위와 month 그룹. 미래 일정은 요청 시 가능. 이름이나 연락처 등 개인 조회는 지원하지 않음. 이전 명세는 후속 질문일 때만 사용. 필터는 실제 사용자가 지정한 경우만. JSON 스키마: "+json.dumps(Plan.model_json_schema(),ensure_ascii=False)+"\n데이터 사전: "+json.dumps(catalog,ensure_ascii=False)+"\n이전 명세: "+json.dumps(previous,ensure_ascii=False,default=str)+"\n질문: "+json.dumps(question,ensure_ascii=False)
+    prompt="한국어 CRM 조회 요청을 JSON 객체 하나로 변환. SQL 또는 설명문 금지. 지원되지 않는 요청은 {\"unsupported\":true} 반환. 오늘 한국시간 "+str(today)+". 최근 N개월 월별은 당월 포함 N개 달력월, 당월은 오늘까지. 종료일 미포함. 비교는 해당 월 범위와 month 그룹. 비연속 월 비교(7월과 9월)는 months=[\"2026-07\",\"2026-09\"] 형태로 요청 월만 지정하되 연도는 질문에 맞춤. 고객 신규 등록과 미이용, 비접속, 미처리 상담은 서로 다른 지표이며 지원되지 않으면 unsupported 반환. 미래 일정은 요청 시 가능. 이름이나 연락처 등 개인 조회는 지원하지 않음. 이전 명세는 후속 질문일 때만 사용. 필터는 실제 사용자가 지정한 경우만. JSON 스키마: "+json.dumps(Plan.model_json_schema(),ensure_ascii=False)+"\n데이터 사전: "+json.dumps(catalog,ensure_ascii=False)+"\n이전 명세: "+json.dumps(previous,ensure_ascii=False,default=str)+"\n질문: "+json.dumps(question,ensure_ascii=False)
     provider,model,key=customer_context.provider_config(settings)
     with httpx.Client(timeout=httpx.Timeout(15,connect=5)) as client:
         if provider=="Gemini":
@@ -85,6 +91,11 @@ def execute(db,plan,permissions,demo_mode):
     where=[]
     for i,f in enumerate(plan.filters):
         where.append(dims[f.dimension]+" = :f"+str(i));params["f"+str(i)]=f.value
+    if plan.months:
+        keys=[]
+        for i,m in enumerate(plan.months):
+            k="month_filter"+str(i);params[k]=m;keys.append(":"+k)
+        where.append(dims["month"]+" IN ("+",".join(keys)+")")
     group=" GROUP BY "+",".join(str(i+1) for i in range(len(plan.dimensions))) if plan.dimensions else ""
     order=(" ORDER BY "+plan.metrics[0]+(" DESC" if plan.sort=="value_desc" else " ASC")+" NULLS LAST") if plan.sort!="time_asc" else (" ORDER BY "+",".join(plan.dimensions) if plan.dimensions else "")
     sql="WITH source AS ("+sources[plan.dataset]+") SELECT "+",".join(select)+" FROM source"+(" WHERE "+" AND ".join(where) if where else "")+group+order+" LIMIT :lim"
@@ -97,7 +108,9 @@ def execute(db,plan,permissions,demo_mode):
         from app.services.assistant_context import month_shift
         by={r["month"]:r for r in rows};d=plan.start.replace(day=1);rows=[]
         while d<plan.end_exclusive:
-            key=d.strftime("%Y-%m");rows.append(by.get(key,{"month":key,**{m:None for m in plan.metrics}}));d=month_shift(d,1)
+            key=d.strftime("%Y-%m")
+            if not plan.months or key in plan.months:rows.append(by.get(key,{"month":key,**{m:None for m in plan.metrics}}))
+            d=month_shift(d,1)
     columns=[{"key":d,"label":DIM_LABEL[d],"type":"dimension"} for d in plan.dimensions]+[{"key":m,"label":spec["metrics"][m],"type":"number","unit":"원" if plan.dataset=="cash" else "명" if plan.dataset=="customers" else "건"} for m in plan.metrics]
     period=str(plan.start)+" ~ "+str(plan.end_exclusive-timedelta(days=1))
     answer=period+" 조회 결과 · "+str(len(rows))+"행. "+("가상 데이터. " if demo_mode else "")+spec["description"]

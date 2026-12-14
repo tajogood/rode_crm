@@ -199,4 +199,5 @@ def direct_answer(data):
 def simple_query(question):
     # Only recognized aggregate requests take the local route. Interpretive questions use AI.
     q=question.replace(" ","").rstrip("?!.")
+    if topics(q)=={"customers"} and not any(w in q for w in ("신규고객","신규회원","고객유입","회원유입","고객등록","회원등록")):return False
     return bool(topics(q)) and not any(w in q for w in ("분석","왜","원인","이유","추천","전략","개선","예측","어떻게","설명","제안","해석","평가","비결","적은","많은","높은","낮은","순위","재방문","시간대","어떤","누구"))
