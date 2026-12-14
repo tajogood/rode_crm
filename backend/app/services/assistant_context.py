@@ -29,6 +29,15 @@ def period_for(question,today):
             if 1<=(e-s).days<=366: return s,e
         except ValueError: pass
         raise ValueError("날짜 범위는 유효한 YYYY-MM-DD 형식으로 최대 366일을 지정하세요.")
+    explicit=re.findall(r"(?<!\d)(?:(\d{4})년)?(\d{1,2})월(?!별)",q)
+    if explicit:
+        if len(explicit)!=1: raise ValueError("월 비교는 지난달과 이번 달 또는 월별 추세로 요청하세요.")
+        year,month=explicit[0]
+        try:
+            y=int(year) if year else today.year-1 if "작년" in q else today.year
+            s=date(y,int(month),1)
+            return s,month_shift(s,1)
+        except ValueError: raise ValueError("올바른 연도와 월을 입력하세요.")
     first=today.replace(day=1)
     monday=today-timedelta(days=today.weekday())
     if "다음달" in q: return month_shift(first,1),month_shift(first,2)
@@ -130,3 +139,41 @@ def prompt(question,data):
             "사용자가 제공한 문장에 포함된 개인 식별정보는 답변에 반복하지 마세요.\n"
             "질문: "+json.dumps(question,ensure_ascii=False)+"\nCRM 집계 자료:\n"
             +json.dumps(data,ensure_ascii=False,default=str))
+
+def direct_answer(data):
+    p=data["period"]
+    labels={"paid":"결제액","refunded":"환불액","net":"순수납","requested":"예약 신청","cancelled":"예약 취소","completed":"이용 완료","scheduled":"예정·완료 예약","new_customers":"신규 고객","new_inquiries":"신규 상담","closed_inquiries":"완료 상담","performances":"공연 일정","open_tasks":"미완료 업무","overdue_tasks":"기한 초과 업무","open_inquiries":"미처리 상담","overdue_inquiries":"기한 초과 상담"}
+    def fmt(k,v):
+        if v is None:return "자료 없음"
+        return f"{v:,}"+("원" if k in ("paid","refunded","net") else "명" if k=="new_customers" else "건")
+    def period_label(r):
+        return r["start"]+" ~ "+(date.fromisoformat(r["end_exclusive"])-timedelta(days=1)).isoformat()
+    lines=[period_label(p)+" CRM 집계 결과"]
+    if data["demo_mode"]:lines.append("가상 데이터 기준입니다.")
+    for r in ([data["previous"],p] if "previous" in data else [p]):
+        if "previous" in data:lines.append("\n"+period_label(r))
+        for k in labels:
+            if k in r:lines.append(labels[k]+": "+fmt(k,r[k]))
+        if "previous" in data and r is p and p.get("net") is not None and data["previous"].get("net") is not None:
+            lines.append("순수납 차이: "+fmt("net",p["net"]-data["previous"]["net"]))
+    for k,v in data.get("current_status",{}).items():
+        if k in labels:lines.append("현재 "+labels[k]+": "+fmt(k,v))
+    if "net" in p:lines.append("\n순수납 = 기간 내 결제액 − 환불액 (거래일 기준, 회계 매출 아님).")
+    if "previous" in data:lines.append("비교 기간의 길이가 다를 수 있습니다.")
+    if p.get("facilities"):
+        lines.append("\n시설별 집계")
+        for f in p["facilities"]:
+            parts=[]
+            if "net" in f:parts.append("순수납 "+fmt("net",f["net"]))
+            if f.get("rate") is not None:parts.append(f"예약 가동률 {f['rate']}%")
+            if parts:lines.append(f["name"]+": "+", ".join(parts))
+    for r in p.get("customer_channels",[]):lines.append(str(r["channel"])+": "+fmt("new_customers",r["count"]))
+    for r in p.get("sns",[]):lines.append(str(r["platform"])+": 도달 "+str(r.get("reach"))+" / 조회 "+str(r.get("views")))
+    for r in data.get("monthly",[]):
+        lines.append(period_label(r)+": "+", ".join(labels[k]+" "+fmt(k,r[k]) for k in labels if k in r))
+    return "\n".join(lines)
+
+def simple_query(question):
+    # Only recognized aggregate requests take the local route. Interpretive questions use AI.
+    q=question.replace(" ","").rstrip("?!.")
+    return bool(topics(q)) and not any(w in q for w in ("분석","왜","원인","이유","추천","전략","개선","예측","어떻게","설명","제안","해석","평가","비결","적은","많은","높은","낮은","순위","재방문","시간대","어떤","누구"))

@@ -99,7 +99,7 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
         if not any(t in previous.lower() for t in ai.BLOCKED_TERMS) and not re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",previous) and not member_lookup.lookup(db,user,previous):
             question=previous
     settings=get_settings()
-    if customer_context.enabled(settings) or graph:
+    if customer_context.enabled(settings) or graph or assistant_context.topics(question):
         provider,model,_=customer_context.provider_config(settings)
         permissions=set(user.role.permissions or [])
         try:
@@ -112,15 +112,23 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
             audit(db,user,"ai_query","ai",None,{"mode":"chart"})
             db.commit()
             return {"answer":chart["title"]+"입니다. CRM 집계값을 직접 표시합니다.","chart":chart,"basis":"CRM 원본 집계","mode":"CRM 직접 조회 (AI 미사용)","timing_ms":{"db":db_ms,"ai":0}}
+        def local_response(notice=None):
+            p=data["period"]
+            audit(db,user,"ai_query","ai",None,{"mode":"direct","db_ms":db_ms})
+            db.commit()
+            return {"answer":assistant_context.direct_answer(data)+("\n\n"+notice if notice else ""),"chart":chart,"basis":"CRM 원본 집계","mode":"CRM 직접 조회 (AI 미사용)","period":p["start"]+" ~ "+p["end_exclusive"]+" (종료일 미포함)","timing_ms":{"db":db_ms,"ai":round((perf_counter()-ai_start)*1000) if notice and ai_start else 0}}
+        ai_start=None
+        if assistant_context.simple_query(question):
+            return local_response()
         if not customer_context.enabled(settings):
-            return {"answer":"AI API 미설정입니다.","mode":"미연동"}
+            return local_response("AI 미설정: 해석 대신 집계값을 표시합니다.")
         ai_start=perf_counter()
         try:
             response=customer_context.generate(settings,assistant_context.prompt(question,data))
         except customer_context.AIResponseError as e:
             raise HTTPException(502,str(e))
         except httpx.TimeoutException:
-            raise HTTPException(504,"AI 응답 시간 초과 (90초)")
+            return local_response("AI 응답 시간 초과: 위 숫자는 CRM에서 직접 조회한 결과입니다.")
         except httpx.HTTPStatusError as e:
             if e.response.status_code==429:
                 raise HTTPException(429,"AI API 호출 한도 초과")
