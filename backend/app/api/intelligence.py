@@ -1,6 +1,8 @@
 """경영분석 · AI Assistant."""
 import httpx
 import re
+import logging
+from time import perf_counter
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -11,7 +13,7 @@ from app.core.db import get_db
 from app.core.deps import audit, has_perm, require
 from app.models import User
 from app.core.security import mask_name
-from app.services import ai, assistant_context, customer_context
+from app.services import ai, assistant_context, customer_context, member_lookup
 from app.core.config import get_settings
 
 router = APIRouter(prefix="/api", tags=["intelligence"])
@@ -73,6 +75,7 @@ def analytics(months: int = 12, user: User = Depends(require("analytics.view")),
 
 class AskIn(BaseModel):
     question: str
+    previous_question: str | None = None
 
 
 @router.post("/ai/ask")
@@ -84,14 +87,34 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
         raise HTTPException(400,"질문은 1500자 이하로 입력하세요.")
     if any(t in question.lower() for t in ai.BLOCKED_TERMS) or any(t in question for t in ai.WRITE_TERMS) or re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",question):
         return {"blocked":True,"answer":"민감정보·연락처 조회 및 데이터 변경/발송 요청은 허용되지 않습니다."}
+    started=perf_counter()
+    result=member_lookup.lookup(db,user,question)
+    if result is not None:
+        audit(db,user,"ai_member_lookup","customer",None)
+        db.commit()
+        return {**result,"timing_ms":{"db":round((perf_counter()-started)*1000),"ai":0}}
+    graph=any(w in question for w in ("그래프","차트"))
+    if graph and not assistant_context.topics(question) and body.previous_question:
+        previous=body.previous_question[:1500]
+        if not any(t in previous.lower() for t in ai.BLOCKED_TERMS) and not re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",previous) and not member_lookup.lookup(db,user,previous):
+            question=previous
     settings=get_settings()
-    if customer_context.enabled(settings):
+    if customer_context.enabled(settings) or graph:
         provider,model,_=customer_context.provider_config(settings)
         permissions=set(user.role.permissions or [])
         try:
             data=assistant_context.build(db,question,permissions,settings.demo_mode)
         except ValueError as e:
             raise HTTPException(400,str(e))
+        db_ms=round((perf_counter()-started)*1000)
+        chart=assistant_context.chart_for(data)
+        if graph and chart:
+            audit(db,user,"ai_query","ai",None,{"mode":"chart"})
+            db.commit()
+            return {"answer":chart["title"]+"입니다. CRM 집계값을 직접 표시합니다.","chart":chart,"basis":"CRM 원본 집계","mode":"CRM 직접 조회 (AI 미사용)","timing_ms":{"db":db_ms,"ai":0}}
+        if not customer_context.enabled(settings):
+            return {"answer":"AI API 미설정입니다.","mode":"미연동"}
+        ai_start=perf_counter()
         try:
             response=customer_context.generate(settings,assistant_context.prompt(question,data))
         except customer_context.AIResponseError as e:
@@ -104,10 +127,12 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
             raise HTTPException(502,f"AI 제공자 오류 (HTTP {e.response.status_code})")
         except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError):
             raise HTTPException(502,"AI API 연결 또는 응답 처리 오류")
-        audit(db,user,"ai_query","ai",None,{"provider":provider,"model":model})
+        ai_ms=round((perf_counter()-ai_start)*1000)
+        logging.getLogger("rode.ai").info("assistant db_ms=%s ai_ms=%s",db_ms,ai_ms)
+        audit(db,user,"ai_query","ai",None,{"provider":provider,"model":model,"db_ms":db_ms,"ai_ms":ai_ms})
         db.commit()
         p=data["period"]
-        return {"answer":response,"provider":provider,"model":model,
+        return {"answer":response,"provider":provider,"model":model,"chart":chart,"timing_ms":{"db":db_ms,"ai":ai_ms},
                 "mode":provider+" · 실제 CRM 집계 기반",
                 "period":p["start"]+" ~ "+p["end_exclusive"]+" (종료일 미포함)",
                 "basis":"권한별 CRM 집계 · "+("가상 데이터" if settings.demo_mode else "수집 데이터"),

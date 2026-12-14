@@ -12,7 +12,7 @@ def window(day):
 def query(db,sql,**p):
     return [dict(r) for r in db.execute(text(sql),p).mappings()]
 
-def summary(db,start,end,permissions):
+def summary(db,start,end,permissions,capacity=True,facility_cash=True):
     s,e=window(start),window(end)
     result={"start":start.isoformat(),"end_exclusive":end.isoformat()}
     def q(sql): return query(db,sql,s=s,e=e)
@@ -32,12 +32,13 @@ def summary(db,start,end,permissions):
                       (SELECT COUNT(*) FROM reservations WHERE status='completed' AND end_at>=:s AND end_at<:e) completed,
                       (SELECT COUNT(*) FROM reservations WHERE status IN ('confirmed','completed') AND start_at>=:s AND start_at<:e) scheduled""")[0]
         result.update(r)
+    if ("reservations.view" in permissions or (facility_cash and "analytics.view" in permissions)) and (capacity or facility_cash):
         fs=q("SELECT id,name,category,open_hour,close_hour FROM facilities WHERE is_active ORDER BY sort_order")
         bookings=q("""SELECT facility_id,start_at,end_at FROM reservations WHERE status IN ('confirmed','completed')
-            AND start_at<:e AND end_at>:s""")
-        closures=q("SELECT facility_id,start_at,end_at FROM facility_closures WHERE start_at<:e AND end_at>:s")
+            AND start_at<:e AND end_at>:s""") if capacity else []
+        closures=q("SELECT facility_id,start_at,end_at FROM facility_closures WHERE start_at<:e AND end_at>:s") if capacity else []
         receipts={}
-        if "analytics.view" in permissions or "dashboard.view" in permissions:
+        if facility_cash and ("analytics.view" in permissions or "dashboard.view" in permissions):
             cash=q("""SELECT facility_id,SUM(paid) paid,SUM(refunded) refunded FROM (
                 SELECT r.facility_id,p.amount paid,0 refunded FROM payments p JOIN reservations r ON r.id=p.reservation_id
                     WHERE p.paid_at>=:s AND p.paid_at<:e
@@ -45,9 +46,12 @@ def summary(db,start,end,permissions):
                     JOIN reservations r ON r.id=p.reservation_id WHERE rf.refunded_at>=:s AND rf.refunded_at<:e
                 ) t GROUP BY facility_id""")
             receipts={r["facility_id"]:{"paid":int(r["paid"]),"refunded":int(r["refunded"])} for r in cash}
-        cap=calculate(fs,bookings,closures,receipts,s,e)
-        result["facilities"]=cap["facilities"]
-        result["hourly_occupancy"]= [r for r in cap["heatmap"] if r["rate"] is not None]
+        if capacity:
+            cap=calculate(fs,bookings,closures,receipts,s,e)
+            result["facilities"]=cap["facilities"]
+            result["hourly_occupancy"]= [r for r in cap["heatmap"] if r["rate"] is not None]
+        elif facility_cash:
+            result["facilities"]=[{"name":f["name"],"net":receipts[f["id"]]["paid"]-receipts[f["id"]]["refunded"] if f["id"] in receipts else None} for f in fs]
     if "inbox.view" in permissions:
         result["new_inquiries"]=q("SELECT COUNT(*) n FROM conversations WHERE created_at>=:s AND created_at<:e")[0]["n"]
         result["closed_inquiries"]=q("SELECT COUNT(*) n FROM conversations WHERE closed_at>=:s AND closed_at<:e")[0]["n"]

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, PageHeader, cx } from "../components/ui";
 import { api } from "../lib/api";
+import { Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis } from "recharts";
 
 type Msg = { role: "user" | "ai"; text: string; res?: any };
 
@@ -14,7 +15,7 @@ export default function AIAssistant() {
   const { data: sugg } = useQuery({ queryKey: ["ai-sugg"], queryFn: () => api.get<string[]>("/ai/suggestions") });
   const { data: status } = useQuery({queryKey:["ai-status"],queryFn:()=>api.get("/ai/status")});
   const ask = useMutation({
-    mutationFn: (question: string) => api.post("/ai/ask", { question }),
+    mutationFn: (question: string) => api.post("/ai/ask", { question, previous_question: [...msgs].reverse().find(m=>m.role==="user")?.text }),
     onSuccess: (res) => setMsgs((m) => [...m, { role: "ai", text: res.answer, res }]),
     onError: (e) => setMsgs((m) => [...m, { role: "ai", text: (e as Error).message }]),
   });
@@ -42,7 +43,9 @@ export default function AIAssistant() {
                 ) : (
                   <div className="rounded-xl border border-ivory-400 bg-white px-4 py-3 text-[13px] leading-relaxed">
                     {m.res?.blocked && <div className="flex items-center gap-1.5 text-[#9A4634] font-medium mb-1"><ShieldAlert size={14} />요청 차단</div>}
-                    <div className="whitespace-pre-wrap">{m.text}</div>
+                    <div className="whitespace-pre-wrap">{m.text.split("\n").map((line,j)=><div key={j} className={/^#{1,6} /.test(line)?"font-semibold text-navy mt-2":""}>{line.replace(/^#{1,6} /,"").split(/(\*\*[^*]+\*\*)/g).map((part,k)=>part.startsWith("**")&&part.endsWith("**")?<strong key={k}>{part.slice(2,-2)}</strong>:part)}</div>)}</div>
+                    {m.res?.chart?.rows?.length>0&&<div className="mt-4"><div className="font-semibold text-navy">{m.res.chart.title}</div><div className="h-[260px]"><ResponsiveContainer><BarChart data={m.res.chart.rows}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="label" tick={{fontSize:10}}/><YAxis tickFormatter={v=>m.res.chart.unit==="원"?Math.round(v/10000)+"만":String(v)}/><Tooltip formatter={(v:number)=>[v.toLocaleString()+m.res.chart.unit,m.res.chart.title]}/><Bar dataKey="value" fill="#506E62" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
+                    {m.res?.timing_ms&&<p className="text-[11px] text-charcoal-400 mt-2">DB {(m.res.timing_ms.db/1000).toFixed(2)}초 · AI {(m.res.timing_ms.ai/1000).toFixed(2)}초</p>}
                     {m.res?.draft && <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-ivory-200 p-3 font-sans text-[12.5px]">{m.res.draft}</pre>}
                     {m.res?.table && m.res.table.rows.length > 0 && (
                       <div className="mt-3 max-h-72 overflow-auto rounded-lg border border-ivory-300">
@@ -51,7 +54,7 @@ export default function AIAssistant() {
                       </div>
                     )}
                     {m.res?.suggestions && <ul className="mt-2 list-disc ml-5 text-[12.5px] text-charcoal-400">{m.res.suggestions.slice(0, 5).map((s: string) => <li key={s}>{s}</li>)}</ul>}
-                    {(m.res?.period || m.res?.basis) && (
+                    {(m.res?.period || m.res?.basis || m.res?.links?.length) && (
                       <div className="mt-3 pt-2 border-t border-ivory-300 text-[11.5px] text-charcoal-400 space-y-0.5">
                         {m.res.period && <div>데이터 기간: {m.res.period}</div>}
                         {m.res.basis && <div>분석 근거: {m.res.basis}</div>}
@@ -75,7 +78,7 @@ export default function AIAssistant() {
           <div className="font-semibold text-navy text-[13px] mb-2">예시 질문</div>
           <ul className="space-y-1.5">{sugg?.map((s) => <li key={s}><button className="text-left text-[12.5px] text-charcoal hover:text-navy hover:bg-ivory-200 rounded-md px-2 py-1.5 w-full" onClick={() => submit(s)}>{s}</button></li>)}</ul>
           <div className="mt-4 rounded-lg bg-ivory-200 p-3 text-[11.5px] text-charcoal-400 leading-relaxed">
-            · 주민번호·비밀번호·결제수단 등 민감정보 조회는 차단됩니다.<br />· 답변에는 데이터 기간과 근거가 표시됩니다.<br />· 승인된 집계만 AI로 전달하며 AI가 생성한 SQL은 실행하지 않습니다.<br />· 고객 이름·연락처 등 개인정보를 질문에 입력하지 마세요.<br />· 개별 고객 명단은 기존 고객관리 메뉴에서 조회하세요.
+            · 주민번호·비밀번호·결제수단 등 민감정보 조회는 차단됩니다.<br />· 답변에는 데이터 기간과 근거가 표시됩니다.<br />· 승인된 집계만 AI로 전달하며 AI가 생성한 SQL은 실행하지 않습니다.<br />· 고객 이름·연락처 등 개인정보를 질문에 입력하지 마세요.<br />· 회원 이름 또는 고객번호로 직접 조회할 수 있습니다. 개별 회원 정보는 외부 AI에 전달하지 않습니다.
           </div>
         </div>
       </div>
