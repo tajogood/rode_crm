@@ -1,19 +1,14 @@
+import CustomerTimeline from "../components/CustomerTimeline";
 import RecommendationContext from "../components/RecommendationContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BedDouble, CalendarCheck, CreditCard, Lightbulb, MessageSquare, Mic2, Music, NotebookPen, RotateCcw, Undo2, UserX } from "lucide-react";
+import { BedDouble, Lightbulb, Mic2, Music, UserX } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { Badge, Card, ErrorBox, GRADE_TONE, Loading, Modal, PageHeader, Tabs, cx } from "../components/ui";
+import { Badge, Card, ErrorBox, GRADE_TONE, Loading, Modal, PageHeader, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { L, ago, date, dt, lbl, won } from "../lib/format";
 
-const KIND_ICON: Record<string, ReactNode> = {
-  reservation: <CalendarCheck size={14} />, payment: <CreditCard size={14} />, refund: <RotateCcw size={14} />,
-  conversation: <MessageSquare size={14} />, note: <NotebookPen size={14} />, merge: <Undo2 size={14} />,
-};
-const KIND_TONE: Record<string, string> = { reservation: "bg-navy text-white", payment: "bg-gold text-white", refund: "bg-[#B5523C] text-white",
-  conversation: "bg-forest text-white", note: "bg-ivory-400 text-navy" };
 const CAT_ICON: Record<string, ReactNode> = { hall: <Music size={14} />, practice: <Music size={14} />, room: <Music size={14} />, stay: <BedDouble size={14} />, studio: <Mic2 size={14} /> };
 
 export default function CustomerDetail() {
@@ -21,7 +16,6 @@ export default function CustomerDetail() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
-  const [filter, setFilter] = useState("all");
   const [note, setNote] = useState("");
   const [tagOpen, setTagOpen] = useState(false);
   const { data, isLoading, error } = useQuery({ queryKey: ["customer", id], queryFn: () => api.get(`/customers/${id}`) });
@@ -36,7 +30,6 @@ export default function CustomerDetail() {
   if (error) return <ErrorBox error={error} />;
   if (data.redirect_to) return <Navigate to={`/customers/${data.redirect_to}`} replace />;
   const c = data.customer, s = data.stats;
-  const timeline = data.timeline.filter((t: any) => filter === "all" || t.kind === filter || (filter === "payment" && t.kind === "refund"));
 
   return (
     <div>
@@ -116,29 +109,18 @@ export default function CustomerDetail() {
             </Card>
           </div>
 
-          <Card title="고객 활동 타임라인" actions={<Tabs value={filter} onChange={setFilter} items={[
-            { value: "all", label: "전체" }, { value: "reservation", label: "예약" }, { value: "payment", label: "결제·환불" },
-            { value: "conversation", label: "상담" }, { value: "note", label: "메모" }]} />}>
+          <Card title="고객 활동 타임라인">
             {can("customers.edit") && (
-              <div className="flex gap-2 mb-4">
-                <input className="input flex-1" placeholder="직원 메모 남기기 (예: 다음 리사이틀 일정 문의 예정)" value={note} onChange={(e) => setNote(e.target.value)} />
-                <button className="btn-primary" disabled={!note.trim()} onClick={() => addNote.mutate()}>메모 저장</button>
+              <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <label htmlFor="customer-note" className="block text-[12px] font-semibold text-slate-700 mb-2">직원 메모 작성 · 내부용</label>
+                <div className="flex flex-wrap sm:flex-nowrap gap-2 items-start">
+                  <textarea id="customer-note" className="input flex-1 min-w-0 min-h-[64px] py-2" placeholder="상담 내용 또는 인수인계 사항을 남기세요." value={note} onChange={(e) => setNote(e.target.value)} />
+                  <button className="btn-primary shrink-0" disabled={!note.trim()||addNote.isPending} onClick={() => addNote.mutate()}>{addNote.isPending?"저장 중…":"메모 저장"}</button>
+                </div>
+                {addNote.error&&<ErrorBox error={addNote.error}/>}
               </div>
             )}
-            <ol className="relative border-l border-ivory-400 ml-3 space-y-3.5 max-h-[560px] overflow-y-auto pr-2">
-              {timeline.slice(0, 150).map((t: any, i: number) => (
-                <li key={i} className="ml-5">
-                  <span className={cx("absolute -left-[11px] mt-0.5 h-[22px] w-[22px] rounded-full grid place-items-center", KIND_TONE[t.kind] || "bg-ivory-400 text-navy")}>{KIND_ICON[t.kind]}</span>
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    {t.link ? <Link to={t.link} className="text-[13px] font-medium text-navy hover:underline">{t.title}</Link> : <span className="text-[13px] font-medium text-navy">{t.title}</span>}
-                    <span className="text-[11.5px] text-charcoal-400">{dt(t.at)}</span>
-                  </div>
-                  {t.detail && <div className="text-[12px] text-charcoal-400">{t.detail}{t.author ? ` — ${t.author}` : ""}</div>}
-                  <div className="text-[10.5px] text-charcoal-300">원본 {lbl(L.source, t.source)}{t.source_id ? ` · ${t.source_id}` : ""}{t.collected_at ? ` · 수집 ${dt(t.collected_at)}` : ""}</div>
-                </li>
-              ))}
-              {!timeline.length && <li className="ml-5 text-charcoal-400">활동 이력이 없습니다.</li>}
-            </ol>
+            <CustomerTimeline key={id} items={data.timeline} />
           </Card>
           {data.tasks.length > 0 && (
             <Card title="담당 업무 및 후속 일정">

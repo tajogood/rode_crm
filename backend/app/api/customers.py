@@ -211,30 +211,48 @@ def create_customer(body: CustomerIn, request: Request, user: User = Depends(req
     return customer_brief(c, user)
 
 
+def reservation_timeline_group(status, start_at, end_at, now):
+    """Only actual completed status is history of completed use."""
+    if status == "completed":
+        return "completed"
+    if status in ("cancelled", "no_show"):
+        return "cancelled"
+    if status in ("requested", "confirmed") and start_at > now:
+        return "upcoming"
+    if status == "confirmed" and start_at <= now < end_at:
+        return "ongoing"
+    return "review"
+
+
 def _timeline(db, cid, user) -> list[dict]:
     items = []
+    now = datetime.now(timezone.utc)
     for r in db.scalars(select(Reservation).where(Reservation.customer_id == cid).order_by(Reservation.start_at.desc()).limit(200)):
-        items.append({"at": r.start_at, "kind": "reservation", "title": f"{r.facility.name} 예약",
+        items.append({"at": r.cancelled_at if r.status == "cancelled" and r.cancelled_at else r.start_at,
+                      "activity_id": f"reservation:{r.id}", "kind": "reservation",
+                      "scheduled_at": r.start_at, "end_at": r.end_at,
+                      "reservation_group": reservation_timeline_group(r.status, r.start_at, r.end_at, now),
+                      "title": f"{r.facility.name} {'이용 완료' if r.status == 'completed' else '예약'}",
                       "detail": f"{STATUS_KO.get(r.status, r.status)} · {int(r.amount):,}원 · {CHANNEL_KO.get(r.channel, r.channel)}",
                       "status": r.status, "source": r.source, "source_id": r.external_id, "collected_at": r.collected_at,
                       "link": f"/reservations?focus={r.id}"})
     for p in db.scalars(select(Payment).where(Payment.customer_id == cid).order_by(Payment.paid_at.desc()).limit(200)):
-        items.append({"at": p.paid_at, "kind": "payment", "title": f"결제 {int(p.amount):,}원", "detail": p.method,
+        items.append({"at": p.paid_at, "activity_id": f"payment:{p.id}", "kind": "payment", "title": f"결제 {int(p.amount):,}원", "detail": p.method,
                       "source": p.source, "source_id": p.external_id, "collected_at": p.collected_at})
     for rf in db.execute(select(Refund, Payment).join(Payment, Payment.id == Refund.payment_id)
                          .where(Payment.customer_id == cid)).all():
-        items.append({"at": rf[0].refunded_at, "kind": "refund", "title": f"환불 {int(rf[0].amount):,}원",
+        items.append({"at": rf[0].refunded_at, "activity_id": f"refund:{rf[0].id}", "kind": "refund", "title": f"환불 {int(rf[0].amount):,}원",
                       "detail": rf[0].reason, "source": rf[0].source, "source_id": rf[0].external_id,
                       "collected_at": rf[0].collected_at})
     for cv in db.scalars(select(Conversation).where(Conversation.customer_id == cid).order_by(Conversation.created_at.desc()).limit(100)):
-        items.append({"at": cv.created_at, "kind": "conversation", "title": f"[{CONV_CH_KO.get(cv.channel, cv.channel)}] {cv.subject}",
+        items.append({"at": cv.created_at, "activity_id": f"conversation:{cv.id}", "kind": "conversation", "title": f"[{CONV_CH_KO.get(cv.channel, cv.channel)}] {cv.subject}",
                       "detail": CONV_STATUS_KO.get(cv.status, cv.status), "source": cv.source, "source_id": cv.external_id,
                       "collected_at": cv.collected_at, "link": f"/inbox?id={cv.id}"})
     for n in db.scalars(select(CustomerNote).where(CustomerNote.customer_id == cid)):
-        items.append({"at": n.created_at, "kind": "note", "title": "직원 메모", "detail": n.body, "source": "crm",
+        items.append({"at": n.created_at, "activity_id": f"note:{n.id}", "kind": "note", "title": "직원 메모", "detail": n.body, "source": "crm",
                       "author": n.author.name if n.author else None})
     for a in db.scalars(select(CustomerActivity).where(CustomerActivity.customer_id == cid)):
-        items.append({"at": a.occurred_at, "kind": a.kind, "title": a.title, "detail": a.detail, "source": a.source_system})
+        items.append({"at": a.occurred_at, "activity_id": f"activity:{a.id}", "kind": a.kind, "title": a.title, "detail": a.detail, "source": a.source_system})
     items.sort(key=lambda x: x["at"], reverse=True)
     return items
 
