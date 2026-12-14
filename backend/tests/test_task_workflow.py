@@ -27,3 +27,17 @@ def test_task_create_completed_and_department_history(client,admin):
     if u["department"]:
         assert suggested["department"]==u["department"]
         assert suggested["basis"]=="동일 유형 완료 이력"
+
+
+def test_personal_task_scope_uses_authenticated_employee(client,admin,counselor):
+    me=client.get("/api/auth/me",headers=counselor).json()
+    r=client.post("/api/tasks",headers=admin,json={"title":"개인 업무 조회 검증","assignee_id":me["id"]})
+    assert r.status_code==200,r.text
+    tid=r.json()["id"]
+    own=client.get("/api/tasks?mine=true",headers=counselor).json()
+    assert any(t["id"]==tid for t in own)
+    assert all(t["assignee"]["id"]==me["id"] for t in own)
+    everyone=client.get("/api/tasks",headers=counselor).json()
+    assert any(t["id"]==tid for t in everyone)
+    admin_own=client.get("/api/tasks?mine=true",headers=admin).json()
+    assert not any(t["id"]==tid for t in admin_own)
