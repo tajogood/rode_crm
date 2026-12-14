@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.api.common import num
 from app.core.db import get_db
-from app.core.deps import audit, has_perm, require
+from app.core.deps import audit, has_perm, require, effective_permissions
 from app.models import User
 from app.core.security import mask_name
-from app.services import ai, assistant_context, customer_context, member_lookup
+from app.services import ai, assistant_context, customer_context, member_lookup, analytics_plan
 from app.core.config import get_settings
 
 router = APIRouter(prefix="/api", tags=["intelligence"])
@@ -76,6 +76,8 @@ def analytics(months: int = 12, user: User = Depends(require("analytics.view")),
 class AskIn(BaseModel):
     question: str
     previous_question: str | None = None
+    previous_plan: analytics_plan.Plan | None = None
+    structured: bool = False
 
 
 @router.post("/ai/ask")
@@ -99,6 +101,21 @@ def ask(body: AskIn, user: User = Depends(require("ai.use")), db: Session = Depe
         if not any(t in previous.lower() for t in ai.BLOCKED_TERMS) and not re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",previous) and not member_lookup.lookup(db,user,previous):
             question=previous
     settings=get_settings()
+    if body.structured and customer_context.enabled(settings):
+        permissions=set(effective_permissions(user))
+        ai_start=perf_counter()
+        try:
+            previous=body.previous_plan
+            if previous:analytics_plan.validate(previous,permissions)
+            plan=analytics_plan.interpret(settings,question,permissions,previous.model_dump(mode="json") if previous else None)
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError):
+            raise HTTPException(422,"AI 조회 조건을 생성하지 못했습니다. 질문을 구체적으로 입력하거나 빠른 조회 모드를 사용하세요.")
+        ai_ms=round((perf_counter()-ai_start)*1000)
+        db_start=perf_counter()
+        result=analytics_plan.execute(db,plan,permissions,settings.demo_mode)
+        audit(db,user,"ai_query","ai",None,{"mode":"structured","dataset":plan.dataset,"ai_ms":ai_ms})
+        db.commit()
+        return {**result,"timing_ms":{"ai":ai_ms,"db":round((perf_counter()-db_start)*1000)}}
     if customer_context.enabled(settings) or graph or assistant_context.topics(question):
         provider,model,_=customer_context.provider_config(settings)
         permissions=set(user.role.permissions or [])
