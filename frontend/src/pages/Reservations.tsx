@@ -1,3 +1,5 @@
+import { MetricLabel, MetricHint } from "../components/MetricLabel";
+import { metricDefinitions } from "../lib/metricDefinitions";
 import FacilityInsights from "../components/FacilityInsights";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
@@ -47,7 +49,7 @@ export default function Reservations() {
         actions={<a href="https://www.rodeartscenter.com/main/" target="_blank" rel="noreferrer" className="btn-outline">예약 등록·변경은 기존 시스템에서 <ExternalLink size={13} /></a>} />
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
         {[["예약 (취소 포함)", s?.total], ["확정", s?.status?.confirmed], ["이용완료", s?.status?.completed], ["신청 대기", s?.status?.requested], ["취소율", s?.cancel_rate !== undefined && s?.cancel_rate !== null ? `${s.cancel_rate}%` : "-"]].map(([l, v]) => (
-          <div key={l as string} className="card px-4 py-3"><div className="text-[11.5px] text-charcoal-400">{l} · {ym.m + 1}월</div><div className="text-[20px] font-bold text-navy">{typeof v === "number" ? v.toLocaleString() : v ?? "-"}</div></div>
+          <div key={l as string} className="card px-4 py-3"><div className="text-[11.5px] text-charcoal-400"><MetricLabel scope="reservation" label={String(l)}/> · {ym.m + 1}월</div><div className="text-[20px] font-bold text-navy">{typeof v === "number" ? v.toLocaleString() : v ?? "-"}</div></div>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">

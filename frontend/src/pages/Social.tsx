@@ -1,3 +1,5 @@
+import { MetricLabel, MetricHint } from "../components/MetricLabel";
+import { metricDefinitions } from "../lib/metricDefinitions";
 import { useQuery } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useState } from "react";
@@ -31,12 +33,12 @@ export default function Social() {
             <div className="text-[11.5px] text-charcoal-400">{a.handle}</div>
             {a.connected ? (
               <>
-                <div className="mt-3 text-[24px] font-bold text-navy leading-none">{a.followers?.toLocaleString() ?? "-"}<span className="text-[12px] font-medium text-charcoal-400 ml-1">{a.follower_label}</span></div>
+                <div className="mt-3 text-[24px] font-bold text-navy leading-none">{a.followers?.toLocaleString() ?? "-"}<span className="text-[12px] font-medium text-charcoal-400 ml-1">{a.follower_label}<MetricHint text={metricDefinitions.social["팔로워"]}/></span></div>
                 <div className="text-[11.5px] text-forest mt-1">{a.growth !== null ? `+${a.growth.toLocaleString()} (${a.growth_rate}%)` : "-"}</div>
                 <div className="grid grid-cols-3 gap-2 mt-3 text-[11.5px]">
-                  <div><div className="text-charcoal-400">콘텐츠</div><b className="text-navy">{a.posts}</b></div>
-                  <div><div className="text-charcoal-400">조회</div><b className="text-navy">{compact(a.views)}</b></div>
-                  <div><div className="text-charcoal-400">도달</div><b className="text-navy">{a.reach ? compact(a.reach) : "미제공"}</b></div>
+                  <div><div className="text-charcoal-400"><MetricLabel scope="social" label="콘텐츠"/></div><b className="text-navy">{a.posts}</b></div>
+                  <div><div className="text-charcoal-400"><MetricLabel scope="social" label="조회"/></div><b className="text-navy">{compact(a.views)}</b></div>
+                  <div><div className="text-charcoal-400"><MetricLabel scope="social" label="도달"/></div><b className="text-navy">{a.reach ? compact(a.reach) : "미제공"}</b></div>
                 </div>
               </>
             ) : <div className="mt-3 text-[12.5px] text-charcoal-400">채널 운영 여부 확인 후 YouTube Data/Analytics API로 연동합니다.</div>}
@@ -44,7 +46,7 @@ export default function Social() {
         ))}
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
-        <Card title="Instagram 팔로워·도달 추이 (주간, 최근 6개월)">
+        <Card title={<MetricLabel scope="social" label="Instagram 팔로워·도달 추이 (주간, 최근 6개월)"/>}>
           <div className="h-[240px]"><ResponsiveContainer>
             <LineChart data={igTrend}><CartesianGrid vertical={false} stroke="#EFEBE0" />
               <XAxis dataKey="wk" tickFormatter={(w) => w.slice(5)} tick={{ fontSize: 10.5 }} axisLine={false} tickLine={false} />
@@ -54,7 +56,7 @@ export default function Social() {
               <Line yAxisId="r" dataKey="reach" name="주간 도달" stroke="#B39A6B" strokeWidth={2} dot={false} />
             </LineChart></ResponsiveContainer></div>
         </Card>
-        <Card title="콘텐츠 유형별 평균 성과 (Instagram)">
+        <Card title={<MetricLabel scope="social" label="콘텐츠 유형별 평균 성과 (Instagram)"/>}>
           <div className="h-[240px]"><ResponsiveContainer>
             <BarChart data={data.by_type.map((t: any) => ({ ...t, name: lbl(L.postType, t.post_type) }))}><CartesianGrid vertical={false} stroke="#EFEBE0" />
               <XAxis dataKey="name" tick={{ fontSize: 11.5 }} axisLine={false} tickLine={false} /><YAxis tickFormatter={compact} tick={{ fontSize: 10.5 }} axisLine={false} tickLine={false} width={40} />
@@ -64,7 +66,7 @@ export default function Social() {
         </Card>
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-[1.4fr_1fr] gap-4">
-        <Card title="인기 콘텐츠 TOP 10 (조회수 · Instagram 공식 지표)">
+        <Card title={<MetricLabel scope="social" label="인기 콘텐츠 TOP 10 (조회수 · Instagram 공식 지표)"/>}>
           {top.isLoading ? <Loading /> : (
             <ul className="divide-y divide-ivory-300">{top.data?.items.map((p: any, i: number) => (
               <li key={p.id} className="flex items-center gap-3 py-2">
@@ -77,7 +79,7 @@ export default function Social() {
           )}
         </Card>
         <div className="space-y-4">
-          <Card title="게시 요일·시간대별 평균 참여율">
+          <Card title={<MetricLabel scope="social" label="게시 요일·시간대별 평균 참여율"/>}>
             <table className="text-[11px] border-separate border-spacing-[3px] w-full">
               <thead><tr><th />{hours.map((h) => <th key={h} className="font-normal text-charcoal-400">{h}시</th>)}</tr></thead>
               <tbody>{DOW.map((d, i) => <tr key={d}><td className="text-charcoal-400 pr-1">{d}</td>{hours.map((h) => {
@@ -87,7 +89,7 @@ export default function Social() {
               })}</tr>)}</tbody>
             </table>
           </Card>
-          <Card title="콘텐츠 주제별 평균 도달">
+          <Card title={<MetricLabel scope="social" label="콘텐츠 주제별 평균 도달"/>}>
             <ul className="space-y-2">{data.by_tag.map((t: any) => (
               <li key={t.tag} className="text-[12.5px]"><div className="flex justify-between mb-1"><span>#{t.tag} <span className="text-charcoal-300">({t.posts})</span></span><b className="text-navy">{t.avg_reach.toLocaleString()}</b></div>
                 <div className="h-1.5 bg-ivory-300 rounded-full"><div className="h-full bg-gold rounded-full" style={{ width: `${(t.avg_reach / data.by_tag[0].avg_reach) * 100}%` }} /></div></li>))}</ul>

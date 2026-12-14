@@ -1,3 +1,5 @@
+import { MetricLabel, MetricHint } from "../components/MetricLabel";
+import { metricDefinitions } from "../lib/metricDefinitions";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -52,29 +54,29 @@ export default function Dashboard() {
       {k && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-            <Kpi to="/customers" label="통합 고객" value={`${n(k.total_customers.value)}명`}
+            <Kpi to="/customers" label="통합 고객" metricHint={metricDefinitions.dashboard["통합 고객"]} value={`${n(k.total_customers.value)}명`}
               sub={<>신규 {n(k.new_customers.value)}명 · <Change v={k.new_customers.change} suffix="직전 기간 대비" /></>} tone="up" />
-            <Kpi to="/reservations" label={`예약 (${periodLabel})`} value={`${n(k.reservations.value)}건`} sub={<Change v={k.reservations.change} suffix="직전 기간 대비" />}
+            <Kpi to="/reservations" label={`예약 (${periodLabel})`} metricHint={metricDefinitions.dashboard["예약"]} value={`${n(k.reservations.value)}건`} sub={<Change v={k.reservations.change} suffix="직전 기간 대비" />}
               tone={(k.reservations.change ?? 0) >= 0 ? "up" : "down"} />
-            <Kpi to="/analytics" label={`매출 (${periodLabel})`} value={won(k.revenue.value, true)} hint={k.revenue.note}
+            <Kpi to="/analytics" label={`매출 (${periodLabel})`} metricHint={metricDefinitions.dashboard["매출"]} value={won(k.revenue.value, true)} hint={k.revenue.note}
               sub={<><Change v={k.revenue.change} suffix="직전 기간 대비" /> · 추정</>} tone={(k.revenue.change ?? 0) >= 0 ? "up" : "down"} />
-            <Kpi to="/social" label="SNS 도달 (Instagram)" value={compact(k.sns_reach.value)} hint={k.sns_reach.note}
+            <Kpi to="/social" label="SNS 도달 (Instagram)" metricHint={metricDefinitions.dashboard["SNS 도달 (Instagram)"]} value={compact(k.sns_reach.value)} hint={k.sns_reach.note}
               sub={<Change v={k.sns_reach.change} suffix="직전 기간 대비" />} tone={(k.sns_reach.change ?? 0) >= 0 ? "up" : "down"} />
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-            <Kpi label="활성 고객" value={n(k.active_customers.value)} sub="최근 90일 이용" to="/customers?sort=last_visit_at" />
-            <Kpi label="재방문율" value={k.revisit_rate.value !== null ? `${k.revisit_rate.value}%` : "데이터 없음"} sub="2회 이상 이용 고객" />
-            <Kpi label="우수 고객" value={n(k.vip_customers.value)} sub="VIP · 골드" to="/customers?grade=VIP,골드" />
-            <Kpi label="대관 신청" value={n(k.rental_requests.value)} sub={periodLabel} to="/reservations" />
-            <Kpi label="예약 취소율" value={k.cancel_rate.value !== null ? `${k.cancel_rate.value}%` : "데이터 없음"} sub={periodLabel} />
-            <Kpi label="평균 이용금액" value={won(k.avg_spend.value, true)} sub="결제 고객 1인당" />
-            <Kpi label="신규 상담" value={n(k.new_conversations.value)} sub={<Change v={k.new_conversations.change} suffix="직전 기간 대비" />} to="/inbox" />
-            <Kpi label="미처리 상담" value={n(k.open_conversations.value)} sub={`기한 초과 ${k.open_conversations.overdue}건`} tone="down" to="/inbox?status=open" />
-            <Kpi label="Instagram 팔로워" value={n(k.sns_followers.value)} sub={k.sns_followers.change_abs !== null ? `+${n(k.sns_followers.change_abs)} (${periodLabel})` : undefined} tone="up" to="/social" />
-            <Kpi label="캠페인 예약 전환율" value="미집계" sub="전환 추적 데이터 확보 후" to="/campaigns" />
+            <Kpi label="활성 고객" metricHint={metricDefinitions.dashboard["활성 고객"]} value={n(k.active_customers.value)} sub="최근 90일 이용" to="/customers?sort=last_visit_at" />
+            <Kpi label="재방문율" metricHint={metricDefinitions.dashboard["재방문율"]} value={k.revisit_rate.value !== null ? `${k.revisit_rate.value}%` : "데이터 없음"} sub="2회 이상 이용 고객" />
+            <Kpi label="우수 고객" metricHint={metricDefinitions.dashboard["우수 고객"]} value={n(k.vip_customers.value)} sub="VIP · 골드" to="/customers?grade=VIP,골드" />
+            <Kpi label="대관 신청" metricHint={metricDefinitions.dashboard["대관 신청"]} value={n(k.rental_requests.value)} sub={periodLabel} to="/reservations" />
+            <Kpi label="예약 취소율" metricHint={metricDefinitions.dashboard["예약 취소율"]} value={k.cancel_rate.value !== null ? `${k.cancel_rate.value}%` : "데이터 없음"} sub={periodLabel} />
+            <Kpi label="평균 이용금액" metricHint={metricDefinitions.dashboard["평균 이용금액"]} value={won(k.avg_spend.value, true)} sub="결제 고객 1인당" />
+            <Kpi label="신규 상담" metricHint={metricDefinitions.dashboard["신규 상담"]} value={n(k.new_conversations.value)} sub={<Change v={k.new_conversations.change} suffix="직전 기간 대비" />} to="/inbox" />
+            <Kpi label="미처리 상담" metricHint={metricDefinitions.dashboard["미처리 상담"]} value={n(k.open_conversations.value)} sub={`기한 초과 ${k.open_conversations.overdue}건`} tone="down" to="/inbox?status=open" />
+            <Kpi label="Instagram 팔로워" metricHint={metricDefinitions.dashboard["Instagram 팔로워"]} value={n(k.sns_followers.value)} sub={k.sns_followers.change_abs !== null ? `+${n(k.sns_followers.change_abs)} (${periodLabel})` : undefined} tone="up" to="/social" />
+            <Kpi label="캠페인 예약 전환율" metricHint={metricDefinitions.dashboard["캠페인 예약 전환율"]} value="미집계" sub="전환 추적 데이터 확보 후" to="/campaigns" />
             <div className="card px-4 py-3.5" title={k.web_visitors.note}>
-              <div className="text-[12px] text-charcoal-400">홈페이지 방문자</div>
+              <div className="text-[12px] text-charcoal-400"><MetricLabel scope="dashboard" label="홈페이지 방문자"/></div>
               <NotConnected desc="GA4 설치 확인 전 · 0 아님" />
             </div>
             <div className="card px-4 py-3.5">
@@ -84,7 +86,7 @@ export default function Dashboard() {
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-[1.75fr_1fr] gap-4">
-            <Card title="매출 및 예약 추이" actions={<span className="text-[11.5px] text-charcoal-400">최근 8개월 · 막대 매출 / 선 예약 건수</span>}>
+            <Card title={<MetricLabel scope="dashboard" label="매출 및 예약 추이"/>} actions={<span className="text-[11.5px] text-charcoal-400">최근 8개월 · 막대 매출 / 선 예약 건수</span>}>
               <div className="h-[260px]">
                 <ResponsiveContainer>
                   <ComposedChart data={data.trend} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
@@ -99,7 +101,7 @@ export default function Dashboard() {
                 </ResponsiveContainer>
               </div>
             </Card>
-            <Card title="고객 유입 채널" actions={<span className="text-[11.5px] text-charcoal-400">최근 12개월 신규 고객</span>}>
+            <Card title={<MetricLabel scope="dashboard" label="고객 유입 채널"/>} actions={<span className="text-[11.5px] text-charcoal-400">최근 12개월 신규 고객</span>}>
               <div className="flex items-center gap-4">
                 <div className="relative h-[190px] w-[190px] shrink-0">
                   <ResponsiveContainer>
@@ -141,7 +143,7 @@ export default function Dashboard() {
                 ))}
               </ul>
             </Card>
-            <Card title="SNS 마케팅 성과" actions={<span className="text-[11px] text-charcoal-400">채널별 공식 지표 · 합산 안 함</span>}>
+            <Card title={<MetricLabel scope="dashboard" label="SNS 마케팅 성과"/>} actions={<span className="text-[11px] text-charcoal-400">채널별 공식 지표 · 합산 안 함</span>}>
               <ul className="space-y-4">
                 {data.sns_channels.map((c: any, i: number) => (
                   <li key={c.platform}>
@@ -156,7 +158,7 @@ export default function Dashboard() {
                 ))}
               </ul>
             </Card>
-            <Card title={`시설별 가동률 (${periodLabel})`} actions={<span className="text-[11px] text-charcoal-400">예약 점유 · 휴관·점검 반영</span>}>
+            <Card title={<>{`시설별 가동률 (${periodLabel})`}<MetricHint text={metricDefinitions.dashboard["시설별 가동률"]}/></>} actions={<span className="text-[11px] text-charcoal-400">예약 점유 · 휴관·점검 반영</span>}>
               <ul className="space-y-2.5">
                 {data.utilization.map((u: any) => (
                   <li key={u.name}>

@@ -1,3 +1,4 @@
+import { MetricLabel } from "../components/MetricLabel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownUp, Columns3, Download, GitMerge, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -105,7 +106,7 @@ export default function Customers() {
               <div className="absolute right-0 mt-1 card p-3 z-20 w-48 space-y-1.5">
                 {COLUMNS.map((c) => (
                   <label key={c.key} className="flex items-center gap-2 text-[12.5px]">
-                    <input type="checkbox" checked={cols.includes(c.key)} onChange={(e) => setCols(e.target.checked ? [...cols, c.key] : cols.filter((x) => x !== c.key))} />{c.label}
+                    <input type="checkbox" checked={cols.includes(c.key)} onChange={(e) => setCols(e.target.checked ? [...cols, c.key] : cols.filter((x) => x !== c.key))} /><MetricLabel scope="customer" label={c.label}/>
                   </label>
                 ))}
               </div>
@@ -122,7 +123,7 @@ export default function Customers() {
                 <thead className="bg-ivory-200">
                   <tr>{COLUMNS.filter((c) => cols.includes(c.key)).map((c) => (
                     <th key={c.key} className="th">
-                      {"sort" in c ? <button className={cx("inline-flex items-center gap-1 hover:text-navy", params.sort === c.sort && "text-navy")} onClick={() => sortBy(c.sort)}>{c.label}<ArrowDownUp size={11} /></button> : c.label}
+                      {"sort" in c ? <button className={cx("inline-flex items-center gap-1 hover:text-navy", params.sort === c.sort && "text-navy")} onClick={() => sortBy(c.sort)}><MetricLabel scope="customer" label={c.label}/><ArrowDownUp size={11} /></button> : c.label}
                     </th>))}</tr>
                 </thead>
                 <tbody>

@@ -1,3 +1,5 @@
+import { MetricLabel, MetricHint } from "../components/MetricLabel";
+import { metricDefinitions } from "../lib/metricDefinitions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Link2, Plus } from "lucide-react";
 import { useState } from "react";
@@ -23,7 +25,7 @@ export default function Campaigns() {
         <Card bodyClass="p-4">
           {isLoading ? <Loading /> : (
             <div className="overflow-x-auto"><table className="w-full text-[12.5px]">
-              <thead className="bg-ivory-200"><tr>{["캠페인", "채널", "상태", "일정", "대상(동의)", "발송", "클릭률", "문의", "예약 전환", "기여 매출", ""].map((h, i) => <th key={i} className="th">{h}</th>)}</tr></thead>
+              <thead className="bg-ivory-200"><tr>{["캠페인", "채널", "상태", "일정", "대상(동의)", "발송", "클릭률", "문의", "예약 전환", "기여 매출", ""].map((h, i) => <th key={i} className="th"><MetricLabel scope="campaign" label={h}/></th>)}</tr></thead>
               <tbody>{data?.map((c) => (
                 <tr key={c.id}>
                   <td className="td max-w-[260px]"><div className="font-medium text-navy truncate">{c.name}</div><div className="text-[11px] text-charcoal-400">{c.objective} · utm_campaign={c.utm_campaign}</div></td>

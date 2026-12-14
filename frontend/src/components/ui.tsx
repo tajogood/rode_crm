@@ -1,3 +1,4 @@
+import { MetricHint } from "./MetricLabel";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
@@ -34,12 +35,12 @@ export function Card({ title, actions, children, className, bodyClass }: {
   );
 }
 
-export function Kpi({ label, value, sub, tone = "neutral", to, hint }: {
-  label: string; value: ReactNode; sub?: ReactNode; tone?: "up" | "down" | "neutral" | "muted"; to?: string; hint?: string;
+export function Kpi({ label, value, sub, tone = "neutral", to, hint, metricHint }: {
+  label: string; value: ReactNode; sub?: ReactNode; tone?: "up" | "down" | "neutral" | "muted"; to?: string; hint?: string; metricHint?: string;
 }) {
   const body = (
     <div className="card px-4 py-3.5 h-full hover:border-gold-300 transition-colors" title={hint}>
-      <div className="text-[12px] text-charcoal-400">{label}</div>
+      <div className="text-[12px] text-charcoal-400">{label}{metricHint&&<MetricHint text={metricHint}/>}</div>
       <div className="mt-1 text-[22px] font-bold text-navy tracking-tight leading-tight">{value}</div>
       {sub && (
         <div className={cx("mt-1 text-[11.5px]", tone === "up" && "text-forest", tone === "down" && "text-[#A6533F]",

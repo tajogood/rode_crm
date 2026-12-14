@@ -1,3 +1,5 @@
+import { MetricLabel, MetricHint } from "../components/MetricLabel";
+import { metricDefinitions } from "../lib/metricDefinitions";
 import CustomerTimeline from "../components/CustomerTimeline";
 import RecommendationContext from "../components/RecommendationContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -86,11 +88,11 @@ export default function CustomerDetail() {
             {[["누적 이용금액", won(s.net_paid), `결제 ${won(s.paid, true)} · 환불 ${won(s.refunded, true)}`], ["이용 횟수", `${s.visit_count}회`, `취소 ${s.cancelled_count}건`],
               ["평균 이용금액", won(s.avg_amount, true), "순결제 기준"], ["최근 이용일", s.last_visit_at ? date(s.last_visit_at) : "없음", s.last_visit_at ? ago(s.last_visit_at) : ""],
               ["예약금액 합계", won(s.booked_amount, true), "취소 제외 · 결제액과 구분"]].map(([l, v, sub]) => (
-              <div key={l} className="card px-4 py-3"><div className="text-[11.5px] text-charcoal-400">{l}</div><div className="text-[18px] font-bold text-navy mt-0.5">{v}</div><div className="text-[11px] text-charcoal-300 mt-0.5">{sub}</div></div>
+              <div key={l} className="card px-4 py-3"><div className="text-[11.5px] text-charcoal-400"><MetricLabel scope="customer" label={l}/></div><div className="text-[18px] font-bold text-navy mt-0.5">{v}</div><div className="text-[11px] text-charcoal-300 mt-0.5">{sub}</div></div>
             ))}
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card title="서비스 이용 현황">
+            <Card title={<MetricLabel scope="customer" label="서비스 이용 현황"/>}>
               <div className="grid grid-cols-5 gap-2">
                 {["hall", "practice", "room", "studio", "stay"].map((k) => {
                   const u = s.by_category[k];
