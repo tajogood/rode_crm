@@ -50,10 +50,7 @@ export default function Analytics() {
             <tr key={c.id}><td className="td w-6 text-gold-600 font-serif">{i + 1}</td><td className="td"><Link to={`/customers/${c.id}`} className="text-navy hover:underline">{c.name}</Link> <span className="text-charcoal-300">{c.crm_no}</span></td>
               <td className="td"><Badge tone={GRADE_TONE[c.grade]}>{c.grade}</Badge></td><td className="td text-right">{c.reservation_count}회</td><td className="td text-right font-medium">{won(c.total_amount)}</td></tr>))}</tbody></table>
         </Card>
-        <Card title="캠페인별 예약 전환·매출 기여 (추정)">
-          <table className="w-full text-[12.5px]"><tbody>{data.campaigns.map((c: any) => (
-            <tr key={c.name}><td className="td max-w-[260px] truncate">{c.name}</td><td className="td text-right">발송 {c.sent_count.toLocaleString()}</td><td className="td text-right">예약 {c.reservation_count}</td><td className="td text-right font-medium">{won(c.attributed_revenue, true)}</td></tr>))}</tbody></table>
-        </Card>
+        <Card title="캠페인 전환 및 매출 기여"><p className="text-charcoal-400 text-[12px]">예약 전환 추적 데이터 확보 전까지 미집계합니다.</p></Card>
       </div>
     </div>
   );

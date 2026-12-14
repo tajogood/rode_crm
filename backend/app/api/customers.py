@@ -267,15 +267,7 @@ def customer_360(cid: int, request: Request, user: User = Depends(require("custo
     cancelled = db.scalar(select(func.count(Reservation.id)).where(Reservation.customer_id == cid,
                                                                     Reservation.status == "cancelled"))
     cats = {row[0]: {"count": row[1], "last": row[2]} for row in by_cat}
-    recs = []
-    if "hall" not in cats and ({"아티스트", "음악단체", "공연기획사"} & set(c.types or [])):
-        recs.append({"service": "공연장 대관", "reason": "아티스트/단체 고객이나 홀 대관 이력 없음 → 리사이틀·정기공연 대관 제안"})
-    if "studio" not in cats and cats.get("practice", {}).get("count", 0) >= 3:
-        recs.append({"service": "녹음·녹화", "reason": "연습실 정기 이용 고객 → 콩쿠르·오디션 영상 녹화 패키지"})
-    if "stay" not in cats and (c.country not in (None, "대한민국") or "hall" in cats):
-        recs.append({"service": "로데스테이", "reason": "공연·해외 연주자 고객 → 리허설 전날 숙박 연계"})
-    if c.last_visit_at and c.last_visit_at < datetime.now(timezone.utc) - timedelta(days=180):
-        recs.append({"service": "재방문 유도", "reason": "최근 6개월 이용 없음 → 재방문 쿠폰/신규 공연 안내"})
+    recs = []  # 추천은 별도 AI 데이터 준비 API에서 수행
     owner = db.get(User, c.owner_user_id) if c.owner_user_id else None
     consents = db.scalars(select(CustomerConsent).where(CustomerConsent.customer_id == cid)).all()
     tasks = db.scalars(select(Task).where(Task.customer_id == cid).order_by(Task.due_at)).all()

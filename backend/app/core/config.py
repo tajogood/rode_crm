@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # AI (LLM) — 기본은 규칙 기반 분석만 사용
     llm_provider: str = "none"  # none | anthropic | openai
     llm_api_key: str = ""
+    llm_model: str = "gpt-4.1-mini"
+    llm_allow_customer_data: bool = False
 
     # 시드 데이터 규모
     demo_customers: int = 3000

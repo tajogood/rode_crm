@@ -1,8 +1,9 @@
+import FacilityInsights from "../components/FacilityInsights";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Badge, Card, Loading, Modal, PageHeader, Pagination, RES_TONE, Tabs, cx } from "../components/ui";
 import { api, qs } from "../lib/api";
 import { L, dt, kstParts, lbl, won } from "../lib/format";
@@ -140,21 +141,9 @@ export default function Reservations() {
         </Card>
       )}
 
-      {tab === "analysis" && s && (
+      {tab === "analysis" && <FacilityInsights filters={filters} />}
+      {tab === "analysis" && s && !category && !facility && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <Card title="시설별 가동률" actions={<span className="text-[11px] text-charcoal-400 flex items-center gap-1"><Info size={12} />운영시간 − 휴관·점검 시간 기준</span>}>
-            <div className="h-[380px]"><ResponsiveContainer>
-              <BarChart data={s.utilization} layout="vertical" margin={{ left: 20 }}>
-                <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
-                <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11.5 }} />
-                <Tooltip formatter={(v: number, _n, p: any) => [`${v}% (${p.payload.booked}h / ${p.payload.available}h)`, "가동률"]} />
-                <Bar dataKey="rate" radius={[0, 4, 4, 0]} barSize={14}>{s.utilization.map((u: any) => <Cell key={u.id} fill={CAT_COLOR[u.category]} />)}</Bar>
-              </BarChart>
-            </ResponsiveContainer></div>
-          </Card>
-          <Card title="요일·시간대별 이용 (최근 6개월, 숙박 제외)" actions={<span className="text-[11px] text-charcoal-400">유휴 시간대 파악</span>}>
-            <Heatmap cells={s.heatmap} />
-          </Card>
           <Card title="예약 유입 채널">
             <div className="flex items-center gap-6">
               <div className="h-[180px] w-[180px]"><ResponsiveContainer><PieChart>
@@ -175,24 +164,6 @@ export default function Reservations() {
         </div>
       )}
       <ReservationDetail id={detail} onClose={() => setDetail(null)} />
-    </div>
-  );
-}
-
-function Heatmap({ cells }: { cells: any[] }) {
-  const max = Math.max(1, ...cells.map((c) => c.cnt));
-  const hours = Array.from({ length: 16 }, (_, i) => i + 8);
-  const get = (d: number, h: number) => cells.find((c) => c.dow === d && c.hour === h)?.cnt ?? 0;
-  return (
-    <div className="overflow-x-auto">
-      <table className="text-[10.5px] border-separate border-spacing-[2px]">
-        <thead><tr><th />{hours.map((h) => <th key={h} className="font-normal text-charcoal-400 w-7">{h}</th>)}</tr></thead>
-        <tbody>{DOW.map((d, i) => (
-          <tr key={d}><td className="pr-1.5 text-charcoal-400">{d}</td>{hours.map((h) => {
-            const v = get(i + 1, h);
-            return <td key={h} title={`${d} ${h}시 · ${v}건`} className="h-6 w-7 rounded" style={{ background: v ? `rgba(36,57,75,${0.08 + (v / max) * 0.85})` : "#F7F5EF" }} />;
-          })}</tr>))}</tbody>
-      </table>
     </div>
   );
 }

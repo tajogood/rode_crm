@@ -1,3 +1,4 @@
+import RecommendationContext from "../components/RecommendationContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, CalendarCheck, CreditCard, Lightbulb, MessageSquare, Mic2, Music, NotebookPen, RotateCcw, Undo2, UserX } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -110,12 +111,8 @@ export default function CustomerDetail() {
                 })}
               </div>
             </Card>
-            <Card title={<span className="flex items-center gap-1.5"><Lightbulb size={14} className="text-gold" />추천 서비스</span>}>
-              {data.recommendations.length ? (
-                <ul className="space-y-2">{data.recommendations.map((r: any) => (
-                  <li key={r.service} className="text-[12.5px]"><b className="text-navy">{r.service}</b><div className="text-charcoal-400 text-[12px]">{r.reason}</div></li>
-                ))}</ul>
-              ) : <div className="text-charcoal-400 text-[12.5px]">규칙에 해당하는 추천이 없습니다.</div>}
+            <Card title={<span className="flex items-center gap-1.5"><Lightbulb size={14} className="text-gold" />AI 고객 추천 준비</span>}>
+              {can("ai.use") && id ? <RecommendationContext key={id} id={id} /> : <p className="text-charcoal-400 text-[12px]">AI 분석 권한이 필요합니다.</p>}
             </Card>
           </div>
 
