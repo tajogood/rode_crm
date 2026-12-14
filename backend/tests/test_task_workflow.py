@@ -16,3 +16,14 @@ def test_task_workflow(client,admin):
     s=client.get("/api/tasks/suggest?category=cleaning",headers=admin)
     assert s.status_code==200
     assert all("open_tasks" in x and "similar_completed" in x for x in s.json()["candidates"])
+
+def test_task_create_completed_and_department_history(client,admin):
+    staff=client.get("/api/tasks/directory",headers=admin).json()["staff"]
+    u=staff[0]
+    r=client.post("/api/tasks",headers=admin,json={"title":"완료 기록","category":"facility","assignee_id":u["id"],"status":"done"})
+    assert r.status_code==200,r.text
+    assert r.json()["status"]=="done" and r.json()["completed_at"]
+    suggested=client.get("/api/tasks/suggest?category=facility",headers=admin).json()
+    if u["department"]:
+        assert suggested["department"]==u["department"]
+        assert suggested["basis"]=="동일 유형 완료 이력"

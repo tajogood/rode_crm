@@ -308,6 +308,7 @@ class TaskIn(BaseModel):
     category:str="other"
     department:str|None=None
     priority:str="normal"
+    status:str="todo"
     start_at:datetime|None=None
     due_at:datetime|None=None
     assignee_id:int|None=None
@@ -319,6 +320,7 @@ def create_task(body:TaskIn,user:User=Depends(require("tasks.view")),db:Session=
     data=body.model_dump()
     tw.validate(db,user,data)
     t=Task(**data)
+    if t.status=="done": t.completed_at=datetime.now(timezone.utc)
     db.add(t)
     db.flush()
     audit(db,user,"create","task",t.id)

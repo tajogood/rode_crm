@@ -24,15 +24,30 @@ def directory(db,user):
 
 def suggest(db,user,category,department=None):
     people=staff(db,user)
-    dept=department or SUGGESTED.get(category)
-    if dept:
-        people=[u for u in people if effective_department(u)==dept]
-    if not people:
-        return {"department":dept,"candidates":[]}
     ids=[u.id for u in people]
     open_counts=dict(db.execute(select(Task.assignee_id,func.count()).where(Task.assignee_id.in_(ids),Task.status!="done").group_by(Task.assignee_id)).all())
     history=dict(db.execute(select(Task.assignee_id,func.count()).where(Task.assignee_id.in_(ids),Task.category==category,Task.status=="done").group_by(Task.assignee_id)).all())
-    return {"department":dept,"candidates":[{"id":u.id,"name":u.name,"department":effective_department(u),"open_tasks":open_counts.get(u.id,0),"similar_completed":history.get(u.id,0)} for u in sorted(people,key=lambda u:(open_counts.get(u.id,0),-history.get(u.id,0),u.id))]}
+    dept=department
+    basis="선택한 부서"
+    if not dept:
+        by_dept={}
+        for u in people:
+            d=effective_department(u)
+            if d:
+                by_dept[d]=by_dept.get(d,0)+history.get(u.id,0)
+        experienced=[d for d,n in by_dept.items() if n>0]
+        if experienced:
+            dept=sorted(experienced,key=lambda d:(-by_dept[d],d))[0]
+            basis="동일 유형 완료 이력"
+        elif SUGGESTED.get(category) in by_dept:
+            dept=SUGGESTED[category]
+            basis="기본 업무 유형 매핑"
+        else:
+            basis="부서 매핑 및 이력 없음 · 전체 직원 후보"
+    if dept:
+        people=[u for u in people if effective_department(u)==dept]
+    return {"department":dept,"basis":basis,"candidates":[{"id":u.id,"name":u.name,"department":effective_department(u),"open_tasks":open_counts.get(u.id,0),"similar_completed":history.get(u.id,0)} for u in sorted(people,key=lambda u:(open_counts.get(u.id,0),-history.get(u.id,0),u.id))]}
+
 
 def validate(db,user,data,existing=None):
     def value(k,default=None): return data[k] if k in data else getattr(existing,k,default)
